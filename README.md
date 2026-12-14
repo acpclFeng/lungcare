@@ -1,4 +1,4 @@
-﻿# 肺影随访 · 面向基层的肺结节纵向随访智能决策助手
+# 肺影随访 · 面向基层的肺结节纵向随访智能决策助手
 
 > 第十一届华为 ICT 大赛中国创新赛 · 赛题 1「基于华为云产品打造 AI 创新应用」
 > 杭州电子科技大学 · EWBOOM 队
@@ -171,7 +171,14 @@ curl -s -X POST localhost:8098/api/predict_case \
 | GET | `/api/nodule/{case_id}` | 纵向随访视图：逐次径线、VDT、状态、计划复查日、判读说明 |
 | POST | `/api/nodule/{case_id}/followups` | 补录一次径线测量（`exam_date` / `diameter_mm` / `reader`） |
 | GET | `/api/nodules/export.csv` | `kind=summary`（默认）汇总表；`kind=records` 逐次径线表 |
-| GET | `/api/audit` | 审计日志（`limit` 默认 50），旁路写库，失败不影响主流程 |
+| GET | `/api/audit` | 审计日志（`limit` 默认 50；`action` 按动作筛、`patient` 模糊筛；返回体带 `actions` 清单），旁路写库，失败不影响主流程 |
+| GET | `/api/cohort` | 队列看板：全队列的六态、VDT、计划复查日、逾期天数与分类计数 |
+| POST | `/api/cohort/import` | CSV 批量导入外部队列（`data` 字段，逐行校验，坏行单列返回） |
+| GET | `/api/cohort/template` | CSV 导入口径模板（带 BOM，Excel 可直接打开） |
+| POST | `/api/cases/import` | 上传 `.npz` 病例（T0/T1 两段影像 + 元信息）直接入库 |
+| GET | `/api/case/{case_id}/slice` | 某时点某一层 ROI 切片 PNG（前端 T0/T1 对照） |
+| POST | `/api/login` | 登录换 JWT（`AUTH_ENABLED=1` 时启用） |
+| GET | `/api/me` | 当前身份与角色 |
 
 ## 目录结构
 
@@ -188,7 +195,7 @@ deploy/install.sh     ECS 一键部署
 deploy/lungcare.service  systemd 单元
 data/cases/           5 个演示病例（npz + manifest）
 tools/                病例挑选、指标复算等脚本
-tests/                70 项自动化测试（决策层 / 随访层 / HTTP 接口 / CSV / 审计）
+tests/                74 项自动化测试（决策层 / 随访层 / HTTP 接口 / CSV / 审计 / 鉴权）
 ```
 
 ### 三层分离是刻意的
