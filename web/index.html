@@ -146,6 +146,20 @@
   .cohorttbl .overdue{color:#b91c1c;font-weight:600}
   .cohortsum{display:flex;gap:10px;flex-wrap:wrap;padding:0 16px 12px}
   .cohortsum span{font-size:12.5px;color:var(--sub);background:var(--band);border-radius:999px;padding:4px 11px}
+  .auth{display:flex;align-items:center;gap:8px;font-size:12.5px;color:var(--muted)}
+  .auth button{font-size:12px;padding:5px 11px;border:1px solid var(--line);background:#fff;
+    border-radius:8px;cursor:pointer;color:var(--ink)}
+  .auth button:hover{background:#f3f5f9}
+  .mask{position:fixed;inset:0;background:rgba(15,23,42,.35);z-index:50;
+    display:flex;align-items:center;justify-content:center}
+  .mask[hidden]{display:none}
+  .dlg{background:#fff;border-radius:14px;padding:22px 24px;width:320px;
+    box-shadow:0 20px 50px rgba(15,23,42,.25)}
+  .dlg h3{margin:0 0 14px;font-size:16px}
+  .dlg input{width:100%;box-sizing:border-box;padding:9px 11px;margin-bottom:10px;
+    border:1px solid var(--line);border-radius:8px;font-size:13px}
+  .dlg .msg{font-size:12px;color:#b91c1c;min-height:16px;margin-bottom:8px}
+  .dlg .row{display:flex;gap:8px;justify-content:flex-end}
 </style>
 </head>
 <body>
@@ -155,7 +169,24 @@
     <div class="brand">肺影随访<span>·</span>肺结节纵向随访决策</div>
     <span class="tag">研究演示 · 非医疗器械</span>
     <div class="spacer"></div>
+    <div class="auth" id="authArea">
+      <button id="btnResetDemo" type="button" title="清空记录并恢复演示初始状态">重置演示</button>
+      <span id="authWho">…</span><button id="btnAuth">登录</button>
+    </div>
     <div class="health" id="health"><span class="dot"></span>正在检查服务…</div>
+  </div>
+</div>
+
+<div class="mask" id="loginMask" hidden>
+  <div class="dlg">
+    <h3>登录（演示账号）</h3>
+    <input id="luser" type="text" placeholder="用户名（doctor / admin）" autocomplete="username" />
+    <input id="lpass" type="password" placeholder="密码（demo1234 / admin1234）" autocomplete="current-password" />
+    <div class="msg" id="lmsg"></div>
+    <div class="row">
+      <button id="lclose" type="button">取消</button>
+      <button id="loginGo" type="button" class="primary">登录</button>
+    </div>
   </div>
 </div>
 
@@ -181,7 +212,7 @@
     <section>
       <div class="card" id="cohortCard" hidden>
         <h3>队列看板 · 这个月谁该复查
-          <a href="#" class="mini" id="lnkCohortImport">导入 CSV</a><a href="/api/cohort/import.csv" class="mini" id="lnkCohortTpl">模板</a><a href="#" class="mini" id="lnkCohortClose">收起</a></h3>
+          <a href="#" class="mini" id="lnkCohortImport">导入 CSV</a><a href="#" class="mini" id="lnkCohortTpl">模板</a><a href="#" class="mini" id="lnkCohortCsv">导出清单</a><a href="#" class="mini" id="lnkCohortClose">收起</a></h3>
         <input type="file" id="cohortFile" accept=".csv,text/csv" hidden />
         <div class="pad" id="cohortMsg" style="padding:0 16px;font-size:12.5px;color:var(--sub)"></div>
         <div class="cohortsum" id="cohortSum"></div>
@@ -315,9 +346,81 @@
   };
   let CASES = [], CUR = null;
 
+  // ── 登录与令牌 ────────────────────────────────────────────────────────
+  let TOKEN = localStorage.getItem("lung_token") || "";
+  function authHeaders(extra) {
+    const h = Object.assign({}, extra || {});
+    if (TOKEN) h["Authorization"] = "Bearer " + TOKEN;
+    return h;
+  }
+  async function api(url, opts) {
+    const o = Object.assign({}, opts || {});
+    o.headers = authHeaders(o.headers);
+    return fetch(url, o);
+  }
+  async function refreshAuth() {
+    const who = $("authWho"), btn = $("btnAuth");
+    try {
+      const r = await api("/api/me");
+      const d = await r.json();
+      if (r.ok && d.auth_enabled) {
+        who.textContent = d.username === "demo"
+          ? "演示模式（未开启鉴权）"
+          : `已登录 · ${d.username}（${d.role}）`;
+        btn.textContent = d.username === "demo" ? "" : "退出";
+        btn.hidden = d.username === "demo";
+      } else if (r.ok) {
+        who.textContent = "演示模式 · 未开启鉴权";
+        btn.hidden = true;
+      } else {
+        who.textContent = "未登录";
+        btn.textContent = "登录";
+        btn.hidden = false;
+      }
+    } catch (e) {
+      who.textContent = "鉴权检查失败";
+    }
+  }
+  $("btnAuth").onclick = () => {
+    if (TOKEN) {
+      TOKEN = "";
+      localStorage.removeItem("lung_token");
+      refreshAuth();
+      return;
+    }
+    $("lmsg").textContent = "";
+    $("loginMask").hidden = false;
+    $("luser").focus();
+  };
+  $("lclose").onclick = () => { $("loginMask").hidden = true; };
+  $("btnResetDemo").onclick = async () => {
+    if (!confirm("重置演示数据？会清空随访记录、报告版本和审计日志，并恢复初始演示径线。")) return;
+    const r = await api("/api/demo/reset", { method: "POST" });
+    const d = await r.json();
+    if (!r.ok) { alert("重置失败：" + (d.detail || r.status)); return; }
+    await loadCases();
+    if (!$("cohortCard").hidden) await loadCohort();
+  };
+  $("loginGo").onclick = async () => {
+    const u = $("luser").value.trim(), p = $("lpass").value;
+    if (!u || !p) { $("lmsg").textContent = "请输入用户名和密码"; return; }
+    const r = await fetch("/api/login", {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ username: u, password: p }),
+    });
+    const d = await r.json();
+    if (!r.ok) { $("lmsg").textContent = d.detail || "登录失败"; return; }
+    TOKEN = d.token || "";
+    localStorage.setItem("lung_token", TOKEN);
+    $("loginMask").hidden = true;
+    $("lpass").value = "";
+    await refreshAuth();
+    await loadCases();
+  };
+
   async function health() {
     try {
-      const d = await (await fetch("/api/healthz")).json();
+      const d = await (await api("/api/healthz")).json();
       $("health").innerHTML = `<span class="dot"></span>服务正常 · 模型 ${d.model} · 后端 ${d.backend}`;
     } catch (e) {
       $("health").innerHTML = `<span class="dot" style="background:#ef4444"></span>无法连接服务`;
@@ -327,7 +430,7 @@
   async function loadCases() {
     const box = $("caseList");
     try {
-      const d = await (await fetch("/api/cases")).json();
+      const d = await (await api("/api/cases")).json();
       CASES = d.cases || [];
       if (!CASES.length) { box.innerHTML = `<div class="empty">${d.hint || "暂无病例"}</div>`; return; }
       box.innerHTML = "";
@@ -368,7 +471,7 @@
       const fd = new FormData();
       fd.append("file", f);
       fd.append("patient_id", f.name.replace(/\\.npz$/i, ""));
-      const r = await fetch("/api/cases/import", { method: "POST", body: fd });
+      const r = await api("/api/cases/import", { method: "POST", body: fd });
       const d = await r.json();
       if (!r.ok) { msg.textContent = "导入失败：" + (d.detail || r.status); return; }
       msg.textContent = `已导入 ${d.patient_id}：风险 ${d.p_cal.toFixed(2)}（${TIER_CN[d.tier] || d.tier}）`;
@@ -391,7 +494,7 @@
   async function loadCohort() {
     const body = $("cohortBody"), sum = $("cohortSum");
     try {
-      const d = await (await fetch("/api/cohort")).json();
+      const d = await (await api("/api/cohort")).json();
       const items = d.items || [], c = d.counts || {};
       sum.innerHTML = `
         <span>共 ${c.total ?? items.length} 例</span>
@@ -444,6 +547,25 @@
     e.preventDefault();
     $("cohortFile").click();
   };
+  // 带令牌下载（AUTH_ENABLED=1 时纯 <a href> 没带 Authorization 会 401）
+  async function downloadCsv(url, filename) {
+    const r = await api(url);
+    if (!r.ok) { alert("导出失败：" + r.status); return; }
+    const blob = await r.blob();
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(blob);
+    a.download = filename;
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(a.href), 3000);
+  }
+  $("lnkCohortCsv").onclick = (e) => {
+    e.preventDefault();
+    downloadCsv("/api/nodules/export.csv?kind=summary", "followup_plan.csv");
+  };
+  $("lnkCohortTpl").onclick = (e) => {
+    e.preventDefault();
+    downloadCsv("/api/cohort/import.csv", "cohort_import_template.csv");
+  };
   $("cohortFile").onchange = async (ev) => {
     const f = ev.target.files[0];
     if (!f) return;
@@ -452,7 +574,7 @@
     try {
       const fd = new FormData();
       fd.append("file", f);
-      const r = await fetch("/api/cohort/import", { method: "POST", body: fd });
+      const r = await api("/api/cohort/import", { method: "POST", body: fd });
       const d = await r.json();
       if (!r.ok) { msg.textContent = "导入失败：" + (d.detail || r.status); return; }
       const errs = (d.errors || []).length;
@@ -478,7 +600,7 @@
       <div class="kv">影像 <b>${c.n_screens ?? 2}</b> 次扫描 · 模型 <b>lung.onnx / fold0</b></div>`;
     paintSlices(c.case, Number($("zrange").value));
 
-    const r = await fetch("/api/predict_case", {
+    const r = await api("/api/predict_case", {
       method: "POST", headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ case: c.case }),
     });
@@ -530,7 +652,7 @@
   async function loadNodule(caseId) {
     $("fuMsg").textContent = "";
     try {
-      const r = await fetch(`/api/nodule/${caseId}`);
+      const r = await api(`/api/nodule/${caseId}`);
       const d = await r.json();
       if (!r.ok) { $("fuNarr").textContent = "读取失败：" + (d.detail || r.status); return; }
       renderNodule(d);
@@ -585,7 +707,7 @@
   // 审计日志：只在展开时拉一次，避免每点一个病例都多打一次接口
   async function loadAudit() {
     try {
-      const d = await (await fetch("/api/audit?limit=10")).json();
+      const d = await (await api("/api/audit?limit=10")).json();
       const items = d.items || [];
       const rows = items.map((a) => `<tr>
         <td class="num" style="white-space:nowrap">${(a.ts || "").replace("T", " ").slice(5, 19)}</td>
@@ -606,7 +728,7 @@
     $("btnAddFu").disabled = true;
     $("fuMsg").textContent = "写入中…";
     try {
-      const r = await fetch(`/api/nodule/${CUR.case}/followups`, {
+      const r = await api(`/api/nodule/${CUR.case}/followups`, {
         method: "POST", headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ exam_date: dt, diameter_mm: mm }),
       });
@@ -629,7 +751,7 @@
     if (!pid) return;
     $("btnReport").disabled = true;
     try {
-      const r = await fetch("/api/report", {
+      const r = await api("/api/report", {
         method: "POST", headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ patient_id: pid }),
       });
@@ -652,7 +774,7 @@
   async function loadTimeline(pid) {
     const box = $("timeline");
     try {
-      const d = await (await fetch("/api/followup/" + encodeURIComponent(pid))).json();
+      const d = await (await api("/api/followup/" + encodeURIComponent(pid))).json();
       if (!d.length) { box.innerHTML = `<div class="empty">暂无记录</div>`; return; }
       box.innerHTML = d.map((v, i) => `
         <div class="row">
@@ -682,7 +804,7 @@
     fd.append("patient_id", $("pid").value.trim());
     $("btnUpload").disabled = true;
     try {
-      const r = await fetch("/api/predict", { method: "POST", body: fd });
+      const r = await api("/api/predict", { method: "POST", body: fd });
       const d = await r.json();
       if (!r.ok) { alert("失败：" + (d.detail || r.status)); return; }
       renderVerdict(d);
@@ -692,6 +814,7 @@
 
   $("fuDate").value = new Date().toISOString().slice(0, 10);
   health();
+  refreshAuth();
   loadCases();
 </script>
 </body>

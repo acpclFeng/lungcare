@@ -1111,6 +1111,36 @@ def api_cohort():
             "generated_at": datetime.now(timezone.utc).isoformat(timespec="seconds")}
 
 
+@app.post("/api/demo/reset", summary="重置演示数据（清空记录并重新灌入演示径线）", tags=["系统"])
+def api_demo_reset(user: dict = Depends(current_user)):
+    """把演示数据恢复到「刚装好」的状态，方便录屏/答辩时反复重来。
+
+    只清数据库里的运行时数据，不动病例影像与 manifest；重置后重新灌入演示径线。
+    上传/导入的 npz 病例文件保留（它们在 manifest 里，不属于演示数据）。
+    """
+    tables = ("audit_log", "reports", "nodule_followups", "visits", "imported_cases")
+    with get_conn() as c:
+        for tb in tables:
+            try:
+                c.execute("DELETE FROM " + tb)
+            except Exception:  # 表还没建过就跳过
+                pass
+        try:
+            for tb in tables:
+                c.execute("DELETE FROM sqlite_sequence WHERE name=?", (tb,))
+        except Exception:  # MySQL 没有 sqlite_sequence
+            pass
+    seed_followups()
+    counts = {}
+    with get_conn() as c:
+        for tb in tables:
+            try:
+                counts[tb] = c.execute("SELECT COUNT(*) FROM " + tb).fetchone()[0]
+            except Exception:
+                counts[tb] = 0
+    return {"ok": True, "counts": counts}
+
+
 @app.post("/api/cohort/import", summary="批量导入随访径线 CSV（患者编号 + 日期 + 径线）", tags=["随访"])
 async def api_cohort_import(file: UploadFile = File(...), user: dict = Depends(current_user)):
     """导入一份 CSV：`patient_id, exam_date, diameter_mm, reader`。
