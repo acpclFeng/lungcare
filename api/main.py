@@ -12,6 +12,7 @@
 """
 from __future__ import annotations
 
+import csv
 import hashlib
 import io
 import json
@@ -742,6 +743,79 @@ def api_case_slice(case: str, t: int = 0, z: int = 8, scale: int = 4):
                     headers={"Cache-Control": "public, max-age=3600"})
 
 
+@app.post("/api/cases/import", summary="导入一个 .npz 病例（(2,16,64,64) ROI）", tags=["系统"])
+async def api_case_import(file: UploadFile = File(...),
+                          patient_id: str = Form(""),
+                          age: str = Form(""),
+                          sex: str = Form(""),
+                          lesion_mm: float = Form(0.0),
+                          user: dict = Depends(current_user)):
+    """从一份 .npz 导入真实 ROI 病例，立刻跑一遍模型并把结果写进 manifest。
+
+    这是「自己导入数据」的完整形态：上传的 (2,16,64,64) 就是模型真正的输入，
+    不是截图——导入后该病例会出现在左侧列表里，可以走完全部推理/报告/随访流程。
+    """
+    raw = await file.read()
+    if len(raw) > 64 * 1024 * 1024:
+        raise HTTPException(status_code=413, detail="文件过大（上限 64MB）")
+    try:
+        with np.load(io.BytesIO(raw)) as z:
+            if "roi" not in z:
+                raise HTTPException(status_code=400, detail="npz 里缺少 roi 数组")
+            roi = z["roi"].astype(np.float32)
+    except HTTPException:
+        raise
+    except Exception as exc:  # noqa: BLE001
+        raise HTTPException(status_code=400, detail=f"读不出 npz：{exc}")
+    if roi.shape != (2, 16, 64, 64):
+        raise HTTPException(status_code=400,
+                            detail=f"roi 形状应为 (2,16,64,64)，收到 {tuple(roi.shape)}")
+    if not np.isfinite(roi).all():
+        raise HTTPException(status_code=400, detail="roi 里有 NaN / Inf")
+    roi = np.clip(roi, 0.0, 1.0)
+
+    pid = patient_id.strip() or ("U" + datetime.now(timezone.utc).strftime("%m%d%H%M%S"))
+    case_id = "u_" + "".join(ch for ch in pid if ch.isalnum() or ch in "-_").lower()[:40]
+    mf = CASES_DIR / "manifest.json"
+    items = _all_cases()
+    if any(it.get("case") == case_id for it in items):
+        raise HTTPException(status_code=409, detail=f"病例 {case_id!r} 已存在，换个 patient_id")
+    try:
+        if INFER_BACKEND == "stub":
+            p_cal, lo, hi, p_views = _stub_predict(
+                case_id.encode("utf-8"), b"\x1fcase", pid)
+            model_name = "none"
+        else:
+            if not MODEL_PATH.exists():
+                raise ModelUnavailable(
+                    f"未找到模型文件 {MODEL_PATH.name}，请导出 model/lung.onnx，"
+                    f"或设置 INFER_BACKEND=stub。")
+            p_cal, lo, hi, p_views = _onnx_predict(roi[0], roi[1])
+            model_name = "lung.onnx"
+    except ModelUnavailable as exc:
+        raise HTTPException(status_code=503, detail=str(exc))
+    months, tier = triage(p_cal, lo, hi)
+    meta = {
+        "case": case_id, "pid": pid, "patient_id": pid, "label": None, "fold": 0,
+        "p_cal": p_cal, "lo": lo, "hi": hi, "tier": tier, "months": months,
+        "reason": reason_text(tier, p_cal, lo, hi),
+        "age": age.strip() or None, "sex": sex.strip() or None,
+        "lesion_mm": float(lesion_mm) or None,
+        "days_t0": None, "days_t1": None, "interval_days": None,
+        "n_screens": 1, "source": "upload",
+    }
+    np.savez_compressed(CASES_DIR / f"{case_id}.npz", roi=roi)
+    items.append(meta)
+    mf.write_text(json.dumps(items, ensure_ascii=False, indent=2), encoding="utf-8")
+    add_followup(case_id, datetime.now(timezone.utc).strftime("%Y-%m-%d"),
+                 float(lesion_mm) or 5.0, "导入", source="import")
+    audit("import_case", pid, f"tier={tier} p_cal={p_cal:.3f} 病例={case_id}")
+    return {"case": case_id, "patient_id": pid, "p_cal": p_cal, "lo": lo,
+            "hi": hi, "tier": tier, "interval_months": months,
+            "reason": meta["reason"], "p_views": p_views, "model": model_name,
+            "meta": meta}
+
+
 @app.post("/api/predict_case", summary="按病例名推理（输入真数据，非截图）", tags=["推理"])
 def api_predict_case(req: CaseRequest, user: dict = Depends(current_user)):
     """按病例名推理。走的是真数据（(2,16,64,64)），比上传截图那条路更接近真实场景。"""
@@ -755,7 +829,7 @@ def api_predict_case(req: CaseRequest, user: dict = Depends(current_user)):
     if meta is None:
         raise HTTPException(status_code=404, detail=f"manifest 里没有 {req.case!r}")
 
-    pid = (req.patient_id or f"NLST-{meta['pid']}").strip()
+    pid = (req.patient_id or meta.get("patient_id") or f"NLST-{meta['pid']}").strip()
     roi = np.load(npz_path)["roi"].astype(np.float32)          # (2,16,64,64)
 
     try:
@@ -833,7 +907,10 @@ def _case_meta(case_id: str) -> dict:
         items = json.loads(mf.read_text(encoding="utf-8"))
     except (OSError, ValueError):
         return {}
-    return next((it for it in items if it.get("case") == case_id), {})
+    hit = next((it for it in items if it.get("case") == case_id), None)
+    if hit:
+        return hit
+    return next((it for it in _imported_cases() if it.get("case") == case_id), {})
 
 
 def list_followups(case_id: str) -> list:
@@ -876,7 +953,7 @@ def seed_followups() -> None:
 def _plan_months(case_id: str) -> int:
     """复查间隔取该病例最近一次模型判读的建议；没有判读过就用中间地带默认值。"""
     meta = _case_meta(case_id)
-    pid = f"NLST-{meta['pid']}" if meta.get("pid") else case_id
+    pid = meta.get("patient_id") or (f"NLST-{meta['pid']}" if meta.get("pid") else case_id)
     visit = latest_visit(pid)
     if visit and visit.get("interval_months"):
         return int(visit["interval_months"])
@@ -885,7 +962,7 @@ def _plan_months(case_id: str) -> int:
 
 def nodule_view(case_id: str) -> dict:
     """把「记录 + 判读 + 计划」拼成一个前端可直接渲染的对象。"""
-    if case_id not in {it.get("case") for it in _all_cases()}:
+    if not _valid_case(case_id):
         raise HTTPException(status_code=404, detail=f"病例 {case_id!r} 不存在")
     recs = list_followups(case_id)
     plan = _plan_months(case_id)
@@ -910,6 +987,62 @@ def _all_cases() -> list:
         return []
 
 
+def ensure_import_table() -> None:
+    """导入的患者（没有影像病例、只有径线）单独一张表，不动 manifest。"""
+    ddl = (
+        """CREATE TABLE IF NOT EXISTS imported_cases (
+               case_id    VARCHAR(64) PRIMARY KEY,
+               patient_id VARCHAR(64) NOT NULL,
+               age        VARCHAR(16),
+               sex        VARCHAR(8),
+               lesion_mm  DOUBLE,
+               created_at VARCHAR(32) NOT NULL
+           )"""
+        if _db_kind() == "mysql"
+        else """CREATE TABLE IF NOT EXISTS imported_cases (
+               case_id    TEXT PRIMARY KEY,
+               patient_id TEXT NOT NULL,
+               age        TEXT,
+               sex        TEXT,
+               lesion_mm  REAL,
+               created_at TEXT NOT NULL
+           )"""
+    )
+    with get_conn() as c:
+        c.execute(ddl)
+
+
+def _imported_cases() -> list:
+    try:
+        ensure_import_table()
+        with get_conn() as c:
+            rows = c.execute(
+                "SELECT case_id, patient_id, age, sex, lesion_mm, created_at"
+                " FROM imported_cases ORDER BY created_at ASC").fetchall()
+    except Exception:  # noqa: BLE001  表还没建好时当期队列就当没有导入病例
+        return []
+    return [{"case": r[0], "patient_id": r[1], "age": r[2], "sex": r[3],
+             "lesion_mm": r[4], "created_at": r[5]} for r in rows]
+
+
+def _find_case_by_pid(patient_id: str) -> dict | None:
+    """把 CSV 里的 patient_id（NLST-105742 / 105742 / 自建编号）映射到病例。"""
+    pid = (patient_id or "").strip()
+    digits = pid.replace("NLST-", "").strip()
+    for meta in _all_cases():
+        if str(meta.get("pid")) == digits:
+            return meta
+    for meta in _imported_cases():
+        if meta.get("patient_id") == pid:
+            return meta
+    return None
+
+
+def _valid_case(case_id: str) -> bool:
+    return (case_id in {it.get("case") for it in _all_cases()}
+            or case_id in {it.get("case") for it in _imported_cases()})
+
+
 class FollowupRequest(BaseModel):
     exam_date: str
     diameter_mm: float
@@ -920,6 +1053,126 @@ class FollowupRequest(BaseModel):
 def api_nodule(case_id: str):
     """该结节的历次径线 + VDT / 状态机判读结果。"""
     return nodule_view(case_id)
+
+
+@app.get("/api/cohort", summary="队列看板：全部病例的状态、逾期与风险一屏汇总", tags=["随访"])
+def api_cohort():
+    """把「一个病人」的视角扩成「一个科室的台账」。
+
+    随访护士每天要做的事不是读一个病例，而是翻完名单找出「这个月谁该复查、
+    谁已经逾期、谁跟丢了」。这个接口把每个病例的模型风险、VDT 状态、计划复查日
+    和逾期天数压成一行，前端直接渲染成表，按「逾期 → 风险」排序。
+    """
+    items = []
+    for meta in list(_all_cases()) + list(_imported_cases()):
+        case_id = meta.get("case")
+        if not case_id:
+            continue
+        row = {
+            "case": case_id,
+            "pid": meta.get("pid"),
+            "patient_id": meta.get("patient_id") or f"NLST-{meta.get('pid')}",
+            "age": meta.get("age"),
+            "sex": meta.get("sex"),
+            "lesion_mm": meta.get("lesion_mm"),
+            "label": meta.get("label"),
+            "p_cal": meta.get("p_cal"),
+            "tier": meta.get("tier"),
+            "months": meta.get("months"),
+            "state": None, "state_cn": None,
+            "vdt_days": None, "next_exam": None, "overdue_days": 0,
+            "n_records": 0,
+        }
+        try:
+            view = nodule_view(case_id)
+            s = view["summary"]
+            row.update({
+                "state": s.get("state"), "state_cn": s.get("state_cn"),
+                "vdt_days": s.get("vdt_days"), "next_exam": s.get("next_exam"),
+                "overdue_days": s.get("overdue_days") or 0,
+                "n_records": s.get("n_records") or 0,
+            })
+        except HTTPException:
+            pass
+        except Exception:  # noqa: BLE001  单个病例算坏了不能拖垮整张表
+            row["state_cn"] = "判读异常"
+        items.append(row)
+
+    items.sort(key=lambda r: (-(r.get("overdue_days") or 0), -(r.get("p_cal") or 0)))
+    states = ("growing", "indeterminate", "stable", "shrinking", "lost", "new")
+    counts = {
+        "total": len(items),
+        "overdue": sum(1 for r in items if (r.get("overdue_days") or 0) > 0),
+        "high": sum(1 for r in items if r.get("tier") == "high"),
+    }
+    for st in states:
+        counts[st] = sum(1 for r in items if r.get("state") == st)
+    return {"items": items, "counts": counts,
+            "generated_at": datetime.now(timezone.utc).isoformat(timespec="seconds")}
+
+
+@app.post("/api/cohort/import", summary="批量导入随访径线 CSV（患者编号 + 日期 + 径线）", tags=["随访"])
+async def api_cohort_import(file: UploadFile = File(...), user: dict = Depends(current_user)):
+    """导入一份 CSV：`patient_id, exam_date, diameter_mm, reader`。
+
+    已存在的患者（NLST 病例或之前导入的）把记录追加到它的随访里；
+    新编号会自动建一个「只测径线、没有影像」的导入病例。
+    每行独立校验，坏行跳过并原样报回来，不会半途废掉整批。
+    """
+    raw = await file.read()
+    try:
+        text = raw.decode("utf-8-sig")
+    except UnicodeDecodeError:
+        text = raw.decode("utf-8", errors="replace")
+    reader = csv.DictReader(io.StringIO(text))
+    if not reader.fieldnames:
+        raise HTTPException(status_code=400, detail="CSV 为空或缺少表头")
+    need = {"patient_id", "exam_date", "diameter_mm"}
+    missing = need - {f.strip() for f in reader.fieldnames}
+    if missing:
+        raise HTTPException(status_code=400,
+                            detail=f"缺少列：{', '.join(sorted(missing))}（表头应为 patient_id,exam_date,diameter_mm,reader）")
+
+    imported, errors, patients = 0, [], set()
+    for idx, row in enumerate(reader, start=2):
+        row = {(k or "").strip(): (v or "").strip() for k, v in row.items()}
+        pid = row.get("patient_id", "")
+        date = row.get("exam_date", "")
+        try:
+            mm = float(row.get("diameter_mm", ""))
+        except ValueError:
+            mm = None
+        if not pid or not date or mm is None or not (0 < mm < 200):
+            errors.append({"line": idx, "reason": "字段缺失或数值不合法"})
+            continue
+        meta = _find_case_by_pid(pid)
+        if meta is None:
+            case_id = "m_" + "".join(ch for ch in pid if ch.isalnum() or ch in "-_").lower()[:40]
+            ensure_import_table()
+            with get_conn() as c:
+                c.execute(
+                    "INSERT INTO imported_cases (case_id, patient_id, age, sex, lesion_mm, created_at)"
+                    " VALUES (?, ?, ?, ?, ?, ?)",
+                    (case_id, pid, None, None, mm, _now()))
+            meta = {"case": case_id, "patient_id": pid}
+        case_id = meta["case"]
+        add_followup(case_id, date, mm, row.get("reader") or "导入", source="import")
+        patients.add(pid)
+        imported += 1
+
+    if imported:
+        audit("import", f"{len(patients)} 名患者", f"{imported} 行径线（CSV）", user.get("username", "demo"))
+    return {"imported": imported, "patients": len(patients), "errors": errors}
+
+
+@app.get("/api/cohort/import.csv", summary="下载批量导入的 CSV 模板", tags=["随访"])
+def api_cohort_template():
+    rows = [["patient_id", "exam_date", "diameter_mm", "reader"],
+            ["NLST-105742", "2025-06-15", "12.0", "张医生"],
+            ["CLN-0001", "2026-01-10", "6.5", "李医生"]]
+    body = _csv(rows)
+    return Response(content=body, media_type="text/csv; charset=utf-8",
+                    headers={"Content-Disposition": 'attachment; filename="cohort_import_template.csv"'})
 
 
 @app.post("/api/nodule/{case_id}/followups", summary="补录一次径线测量", tags=["随访"])

@@ -150,6 +150,45 @@ TOKEN=$(curl -s -X POST localhost:8098/api/login \
 
 `t` 取 0/1（T0/T1），`z` 取 0~15，`scale` 为整数放大倍数（最近邻，不做插值）。
 
+## 13. 队列看板
+
+`GET /api/cohort` → 全部病例（含导入的纯径线患者）一屏汇总：
+
+```json
+{"items":[{"case":"case1_high_malignant","patient_id":"NLST-105742",
+           "p_cal":0.9406,"tier":"high","state_cn":"生长中","vdt_days":209.0,
+           "next_exam":"2026-12-20","overdue_days":0,"n_records":2}],
+ "counts":{"total":5,"overdue":1,"high":1,"growing":1,"indeterminate":1,
+           "stable":2,"shrinking":0,"lost":1,"new":0},
+ "generated_at":"2026-12-14T09:00:00+00:00"}
+```
+
+排序规则：**逾期天数降序 → 风险降序**，逾期病例排最前。
+
+## 14. 批量导入随访径线（CSV）
+
+`POST /api/cohort/import`（multipart，字段 `file`）→
+`{"imported": 3, "patients": 2, "errors": [{"line": 5, "reason": "..."}]}`
+
+CSV 表头：`patient_id, exam_date, diameter_mm, reader`（`reader` 可空，默认「导入」）。
+
+- `patient_id` 可以是 `NLST-105742` 或 `105742`（映射到已有演示病例）；
+- 新编号会自动建一个「只测径线、没有影像」的导入病例（`m_<id>`）；
+- 每行独立校验：日期、直径（0~200 mm）不合法的行跳过并在 `errors` 原样报回，不会废掉整批；
+- 模板下载：`GET /api/cohort/import.csv`。
+
+## 15. 导入 npz 病例
+
+`POST /api/cases/import`（multipart：`file` 为 `.npz`，可选 `patient_id/age/sex/lesion_mm`）→
+
+```json
+{"case":"u_test-0001","patient_id":"TEST-0001","p_cal":0.9406,"lo":0.8689,
+ "hi":1.0,"tier":"high","interval_months":3,"reason":"...","model":"lung.onnx"}
+```
+
+`.npz` 里必须有 `roi` 数组，形状 `(2,16,64,64)`，float32，值域 [0,1]。
+导入后会立刻跑模型、写入 `manifest.json`，该病例即可在左侧列表中选择并走完全部流程。
+
 ---
 
 ## 错误约定

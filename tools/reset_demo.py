@@ -23,13 +23,20 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from api import main as M  # noqa: E402
 
 # 顺序有讲究：先删依赖别人的表，再删被依赖的
-TABLES = ("audit_log", "reports", "nodule_followups", "visits")
+TABLES = ("audit_log", "reports", "nodule_followups", "visits", "imported_cases")
 
 
 def main() -> int:
     with M.get_conn() as c:
+        try:
+            c.execute("DELETE FROM imported_cases")
+        except Exception:  # 表还没被建过（没有导入过 CSV）
+            pass
         for t in TABLES:
-            c.execute("DELETE FROM " + t)
+            try:
+                c.execute("DELETE FROM " + t)
+            except Exception:
+                pass
         for t in TABLES:
             try:
                 c.execute("DELETE FROM sqlite_sequence WHERE name=?", (t,))
@@ -39,7 +46,12 @@ def main() -> int:
     M.seed_followups()
 
     with M.get_conn() as c:
-        rows = {t: c.execute("SELECT COUNT(*) FROM " + t).fetchone()[0] for t in TABLES}
+        rows = {}
+        for t in TABLES:
+            try:
+                rows[t] = c.execute("SELECT COUNT(*) FROM " + t).fetchone()[0]
+            except Exception:
+                rows[t] = 0
     print("已重置：", "  ".join(f"{k}={v}" for k, v in rows.items()))
     if rows["nodule_followups"] == 0:
         print("提示：followups 为 0，检查 data/cases/followups.json 是否存在")

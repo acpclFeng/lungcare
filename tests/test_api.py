@@ -120,3 +120,38 @@ def test_audit_swallows_db_errors(monkeypatch):
 
     monkeypatch.setattr(m, "get_conn", boom)
     m.audit("predict", CASE, "should not raise")   # 不抛异常即通过
+
+def test_cohort_lists_all_cases_with_counts(client):
+    d = client.get("/api/cohort").json()
+    assert d["counts"]["total"] == len(d["items"])
+    assert d["counts"]["total"] >= 5
+    first = d["items"][0]
+    for k in ("case", "patient_id", "p_cal", "tier", "state_cn", "vdt_days",
+              "next_exam", "overdue_days"):
+        assert k in first
+    # 逾期病例排最前
+    ods = [r["overdue_days"] for r in d["items"]]
+    assert ods == sorted(ods, reverse=True)
+
+
+def test_cohort_import_csv(client):
+    csv = ("patient_id,exam_date,diameter_mm,reader\n"
+           "NLST-105742,2026-04-01,21.0,张医生\n"
+           "CLN-9001,2025-02-01,6.0,李医生\n"
+           "CLN-9001,2026-02-01,7.0,李医生\n"
+           "BAD,xxx,abc,王\n")
+    r = client.post("/api/cohort/import",
+                    files={"file": ("t.csv", csv.encode("utf-8"), "text/csv")})
+    assert r.status_code == 200, r.text
+    d = r.json()
+    assert d["imported"] == 3 and d["patients"] == 2
+    assert len(d["errors"]) == 1 and d["errors"][0]["line"] == 5
+    n = client.get("/api/nodule/m_cln-9001").json()
+    assert n["summary"]["n_records"] == 2
+    assert n["summary"]["vdt_days"] is not None
+
+
+def test_cohort_template_download(client):
+    r = client.get("/api/cohort/import.csv")
+    assert r.status_code == 200
+    assert "patient_id" in r.text and "exam_date" in r.text

@@ -137,6 +137,15 @@
   .auditbox{margin-top:12px;border-top:1px dashed var(--line);padding-top:4px}
   .auditbox summary{cursor:pointer;font-size:12.5px;color:var(--muted);padding:8px 0}
   .auditbox .futable td{font-size:12px;color:var(--sub)}
+  .cohorttbl{width:100%;border-collapse:collapse;margin-top:4px}
+  .cohorttbl th{font-size:12px;color:var(--muted);font-weight:500;text-align:left;
+    padding:7px 10px;border-bottom:1px solid var(--line);white-space:nowrap}
+  .cohorttbl td{font-size:13px;padding:9px 10px;border-bottom:1px solid var(--line);white-space:nowrap}
+  .cohorttbl tr.row{cursor:pointer}
+  .cohorttbl tr.row:hover{background:#f6f8fb}
+  .cohorttbl .overdue{color:#b91c1c;font-weight:600}
+  .cohortsum{display:flex;gap:10px;flex-wrap:wrap;padding:0 16px 12px}
+  .cohortsum span{font-size:12.5px;color:var(--sub);background:var(--band);border-radius:999px;padding:4px 11px}
 </style>
 </head>
 <body>
@@ -155,7 +164,9 @@
     <!-- 左：病例列表 -->
     <aside>
       <div class="card">
-        <h3>演示病例</h3>
+        <h3>演示病例<a href="#" class="mini" id="lnkCohort">队列看板</a><a href="#" class="mini" id="lnkImportCase">导入病例</a></h3>
+        <input type="file" id="caseFile" accept=".npz" hidden />
+        <div class="pad" id="caseMsg" style="padding:0 16px;font-size:12px;color:var(--sub)"></div>
         <div class="caselist" id="caseList"><div class="empty">加载中…</div></div>
       </div>
       <div class="card" style="margin-top:14px">
@@ -168,6 +179,15 @@
 
     <!-- 右：详情 -->
     <section>
+      <div class="card" id="cohortCard" hidden>
+        <h3>队列看板 · 这个月谁该复查
+          <a href="#" class="mini" id="lnkCohortImport">导入 CSV</a><a href="/api/cohort/import.csv" class="mini" id="lnkCohortTpl">模板</a><a href="#" class="mini" id="lnkCohortClose">收起</a></h3>
+        <input type="file" id="cohortFile" accept=".csv,text/csv" hidden />
+        <div class="pad" id="cohortMsg" style="padding:0 16px;font-size:12.5px;color:var(--sub)"></div>
+        <div class="cohortsum" id="cohortSum"></div>
+        <div class="pad" style="padding-top:0"><div id="cohortBody"><div class="empty">加载中…</div></div></div>
+      </div>
+
       <div class="card">
         <div class="patient" id="patientBar">
           <div class="kv">请从左侧选择一个病例</div>
@@ -317,24 +337,141 @@
         el.dataset.case = c.case;
         el.innerHTML = `<span class="bar b-${c.tier}"></span>
           <span><span class="t">${CN[c.case] || c.case}</span><br>
-          <span class="s">NLST-${c.pid} · 风险 ${c.p_cal.toFixed(2)}</span></span>`;
+          <span class="s">${c.patient_id || "NLST-" + c.pid} · 风险 ${c.p_cal != null ? c.p_cal.toFixed(2) : "—"}</span></span>`;
         el.onclick = () => selectCase(c);
         box.appendChild(el);
       });
       // 支持 ?case=case4_low_benign 直接定位，答辩时可以从一个病例快速切到另一个
       const want = new URLSearchParams(location.search).get("case");
       selectCase(CASES.find((x) => x.case === want) || CASES[0]);
+      // 支持 ?view=cohort 直接打开队列看板（录屏/链接分享用）
+      if (new URLSearchParams(location.search).get("view") === "cohort") {
+        $("cohortCard").hidden = false;
+        loadCohort();
+      }
     } catch (e) {
       box.innerHTML = `<div class="empty">加载失败：${e}</div>`;
     }
   }
+
+  // 导入 .npz 病例：上传后立刻跑模型，并自动切到该病例
+  $("lnkImportCase").onclick = (e) => {
+    e.preventDefault();
+    $("caseFile").click();
+  };
+  $("caseFile").onchange = async (ev) => {
+    const f = ev.target.files[0];
+    if (!f) return;
+    const msg = $("caseMsg");
+    msg.textContent = "导入并推理中…";
+    try {
+      const fd = new FormData();
+      fd.append("file", f);
+      fd.append("patient_id", f.name.replace(/\\.npz$/i, ""));
+      const r = await fetch("/api/cases/import", { method: "POST", body: fd });
+      const d = await r.json();
+      if (!r.ok) { msg.textContent = "导入失败：" + (d.detail || r.status); return; }
+      msg.textContent = `已导入 ${d.patient_id}：风险 ${d.p_cal.toFixed(2)}（${TIER_CN[d.tier] || d.tier}）`;
+      await loadCases();
+      const el = document.querySelector(`.case[data-case="${d.case}"]`);
+      if (el) el.click();
+    } catch (e) {
+      msg.textContent = "导入失败：" + e;
+    } finally {
+      ev.target.value = "";
+    }
+  };
+
+  // ── 队列看板：把「一个病人」的视角扩成「一个科室的台账」 ───────────────
+  const STATE_CN = {
+    growing: "生长中", indeterminate: "生长待定", stable: "稳定",
+    shrinking: "缩小", lost: "失访", new: "新发现",
+  };
+
+  async function loadCohort() {
+    const body = $("cohortBody"), sum = $("cohortSum");
+    try {
+      const d = await (await fetch("/api/cohort")).json();
+      const items = d.items || [], c = d.counts || {};
+      sum.innerHTML = `
+        <span>共 ${c.total ?? items.length} 例</span>
+        <span>逾期 ${c.overdue ?? 0}</span>
+        <span>高危 ${c.high ?? 0}</span>
+        <span>生长中 ${c.growing ?? 0}</span>
+        <span>生长待定 ${c.indeterminate ?? 0}</span>
+        <span>稳定 ${c.stable ?? 0}</span>
+        <span>失访 ${c.lost ?? 0}</span>`;
+      const rows = items.map((r) => {
+        const od = (r.overdue_days || 0) > 0
+          ? `<span class="overdue">逾期 ${r.overdue_days} 天</span>` : "—";
+        return `<tr class="row" data-case="${r.case}" title="点击查看该病例">
+          <td><b>${r.patient_id}</b></td>
+          <td>${r.age ?? "—"} 岁 ${r.sex ?? ""}</td>
+          <td class="num">${r.p_cal != null ? r.p_cal.toFixed(2) : "—"}</td>
+          <td><span class="pill ${BAND[r.tier] || "p-low"}" style="font-size:11.5px">${TIER_CN[r.tier] || r.tier || "—"}</span></td>
+          <td class="${STATE_CLS[r.state] || ""}">${r.state_cn || STATE_CN[r.state] || "—"}</td>
+          <td class="num">${r.vdt_days != null ? Math.round(r.vdt_days) + " 天" : "—"}</td>
+          <td>${r.next_exam || "—"}</td>
+          <td>${od}</td></tr>`;
+      }).join("");
+      body.innerHTML = `<table class="cohorttbl">
+        <thead><tr><th>患者</th><th>基本信息</th><th>风险</th><th>分层</th>
+        <th>VDT 状态</th><th>体积倍增时间</th><th>计划复查日</th><th>逾期</th></tr></thead>
+        <tbody>${rows || '<tr><td colspan="8" style="color:var(--muted)">暂无病例</td></tr>'}</tbody></table>`;
+      body.querySelectorAll("tr.row").forEach((tr) => {
+        tr.onclick = () => {
+          const c2 = CASES.find((x) => x.case === tr.dataset.case);
+          if (c2) {
+            selectCase(c2);
+            $("cohortCard").hidden = true;
+          }
+        };
+      });
+    } catch (e) {
+      body.innerHTML = `<div class="empty">队列加载失败：${e}</div>`;
+    }
+  }
+  $("lnkCohort").onclick = (e) => {
+    e.preventDefault();
+    $("cohortCard").hidden = false;
+    loadCohort();
+  };
+  $("lnkCohortClose").onclick = (e) => {
+    e.preventDefault();
+    $("cohortCard").hidden = true;
+  };
+  $("lnkCohortImport").onclick = (e) => {
+    e.preventDefault();
+    $("cohortFile").click();
+  };
+  $("cohortFile").onchange = async (ev) => {
+    const f = ev.target.files[0];
+    if (!f) return;
+    const msg = $("cohortMsg");
+    msg.textContent = "导入中…";
+    try {
+      const fd = new FormData();
+      fd.append("file", f);
+      const r = await fetch("/api/cohort/import", { method: "POST", body: fd });
+      const d = await r.json();
+      if (!r.ok) { msg.textContent = "导入失败：" + (d.detail || r.status); return; }
+      const errs = (d.errors || []).length;
+      msg.textContent = `已导入 ${d.imported} 行、${d.patients} 名患者` +
+        (errs ? `；跳过 ${errs} 行（第 ${d.errors.map((x) => x.line).join("、")} 行）` : "");
+      await loadCohort();
+    } catch (e) {
+      msg.textContent = "导入失败：" + e;
+    } finally {
+      ev.target.value = "";
+    }
+  };
 
   async function selectCase(c) {
     CUR = c;
     document.querySelectorAll(".case").forEach((el) =>
       el.classList.toggle("on", el.dataset.case === c.case));
     $("patientBar").innerHTML = `
-      <div class="id">NLST-${c.pid}</div>
+      <div class="id">${c.patient_id || "NLST-" + c.pid}</div>
       <div class="kv">年龄 <b>${c.age ?? "—"}</b> 岁 · 性别 <b>${c.sex ?? "—"}</b></div>
       <div class="kv">结节直径 <b>${c.lesion_mm ?? "—"}</b>${c.lesion_mm ? " mm" : ""}</div>
       <div class="kv">两次扫描间隔 <b>${c.interval_days ?? "—"}</b>${c.interval_days ? " 天" : ""}</div>
