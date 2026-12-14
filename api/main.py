@@ -90,7 +90,7 @@ class _MySQLConn:
     def execute(self, sql: str, params=()):
         cur = self._raw.cursor()
         cur.execute(self._sql(sql), params)
-        return cur
+        return _Cursor(cur)
 
     def executescript(self, script: str) -> None:
         cur = self._raw.cursor()
@@ -103,6 +103,61 @@ class _MySQLConn:
 
     def close(self) -> None:
         self._raw.close()
+
+
+class _Row(dict):
+    """同时支持 row["col"] 与 row[0]（按 SELECT 列顺序），对齐 sqlite3.Row 的两种取法。"""
+
+    def __getitem__(self, key):
+        if isinstance(key, int):
+            return list(self.values())[key]
+        return super().__getitem__(key)
+
+
+class _Cursor:
+    """包装 pymysql DictCursor，把每行转成 _Row；业务代码不必区分 sqlite/MySQL 的取值写法。"""
+
+    def __init__(self, cur):
+        self._cur = cur
+
+    @staticmethod
+    def _wrap(row):
+        return None if row is None else _Row(row)
+
+    def execute(self, sql, params=()):
+        self._cur.execute(sql, params)
+        return self
+
+    def executemany(self, sql, seq):
+        self._cur.executemany(sql, seq)
+        return self
+
+    def fetchone(self):
+        return self._wrap(self._cur.fetchone())
+
+    def fetchall(self):
+        return [self._wrap(r) for r in self._cur.fetchall()]
+
+    def fetchmany(self, n=1):
+        return [self._wrap(r) for r in self._cur.fetchmany(n)]
+
+    def __iter__(self):
+        return iter(self.fetchall())
+
+    def close(self):
+        self._cur.close()
+
+    @property
+    def lastrowid(self):
+        return self._cur.lastrowid
+
+    @property
+    def rowcount(self):
+        return self._cur.rowcount
+
+    @property
+    def description(self):
+        return self._cur.description
 
 
 def _resolve_db_path() -> str:

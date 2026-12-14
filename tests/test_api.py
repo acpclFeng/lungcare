@@ -170,3 +170,10 @@ def test_cohort_template_download(client):
     r = client.get("/api/cohort/import.csv")
     assert r.status_code == 200
     assert "patient_id" in r.text and "exam_date" in r.text
+
+
+def test_mysql_row_supports_int_and_name_access():
+    """RDS 走 pymysql DictCursor，行对象包装后要同时支持 row[0] 与 row["col"]。"""
+    row = main._Row({"count": 5, "name": "x"})
+    assert row[0] == 5 and row["count"] == 5
+    assert row[1] == "x" and row["name"] == "x"
