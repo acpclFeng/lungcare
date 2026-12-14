@@ -121,6 +121,21 @@ def test_audit_swallows_db_errors(monkeypatch):
     monkeypatch.setattr(m, "get_conn", boom)
     m.audit("predict", CASE, "should not raise")   # 不抛异常即通过
 
+
+def test_audit_filters_by_action_and_patient(client):
+    client.post("/api/predict_case", json={"case": CASE})
+    client.post(f"/api/nodule/{CASE}/followups",
+                json={"exam_date": "2026-12-03", "diameter_mm": 24.0, "reader": "王医生"})
+    r = client.get("/api/audit?action=followup").json()
+    assert r["items"] and all(a["action"] == "followup" for a in r["items"])
+    assert "followup" in r["actions"]
+    # 按患者编号模糊筛选：CASE 是 case1_high_malignant，detail 里有患者 ID 更好找
+    pid = client.get("/api/cases").json()["cases"][0]["pid"]
+    rs = client.get(f"/api/audit?patient={pid}").json()
+    assert isinstance(rs["items"], list)
+    # 无匹配时不报错、返回空
+    assert client.get("/api/audit?patient=__nope__").json()["items"] == []
+
 def test_cohort_lists_all_cases_with_counts(client):
     d = client.get("/api/cohort").json()
     assert d["counts"]["total"] == len(d["items"])

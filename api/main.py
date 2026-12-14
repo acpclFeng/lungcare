@@ -1233,11 +1233,23 @@ def audit(action: str, subject: str, detail: str = "", actor: str = "演示医�
         pass
 
 
-def list_audit(limit: int = 50) -> list:
+def list_audit(limit: int = 50, action: str = "", patient: str = "") -> list:
+    """最近的审计记录，支持按动作、按患者/病例 ID（模糊匹配）筛选。"""
+    sql = "SELECT ts, actor, action, subject, detail FROM audit_log"
+    cond, args = [], []
+    if action:
+        cond.append("action = ?")
+        args.append(action)
+    if patient:
+        cond.append("(subject LIKE ? OR detail LIKE ?)")
+        like = "%" + patient.strip() + "%"
+        args += [like, like]
+    if cond:
+        sql += " WHERE " + " AND ".join(cond)
+    sql += " ORDER BY id DESC LIMIT ?"
+    args.append(int(limit))
     with get_conn() as c:
-        rows = c.execute(
-            "SELECT ts, actor, action, subject, detail FROM audit_log"
-            " ORDER BY id DESC LIMIT ?", (int(limit),)).fetchall()
+        rows = c.execute(sql, tuple(args)).fetchall()
     return [{"ts": r[0], "actor": r[1], "action": r[2], "subject": r[3], "detail": r[4]}
             for r in rows]
 
@@ -1253,10 +1265,14 @@ def _csv(rows: list) -> str:
     return "\n".join(",".join(_csv_escape(v) for v in row) for row in rows) + "\n"
 
 
-@app.get("/api/audit", summary="审计日志（谁、何时、对哪个病例做了什么）", tags=["安全"])
-def api_audit(limit: int = 50, user: dict = Depends(current_user)):
-    """最近的审计记录（谁、什么时候、对哪个病例做了什么）。"""
-    return {"items": list_audit(limit)}
+@app.get("/api/audit", summary="审计日志（支持按操作/患者筛选）", tags=["安全"])
+def api_audit(limit: int = 50, action: str = "", patient: str = "",
+              user: dict = Depends(current_user)):
+    """最近的审计记录（谁、什么时候、对哪个病例做了什么），可按动作与患者筛选。"""
+    with get_conn() as c:
+        rows = c.execute("SELECT DISTINCT action FROM audit_log ORDER BY action").fetchall()
+    return {"items": list_audit(limit, action=action, patient=patient),
+            "actions": [r[0] for r in rows if r and r[0]]}
 
 
 @app.get("/api/nodules/export.csv", summary="导出 CSV（summary 汇总 / records 逐次）", tags=["随访"])

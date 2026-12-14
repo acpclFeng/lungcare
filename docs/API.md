@@ -128,15 +128,19 @@ TOKEN=$(curl -s -X POST localhost:8098/api/login \
 
 ## 10. 审计日志
 
-`GET /api/audit?limit=50`
+`GET /api/audit?limit=50&action=&patient=`
+
+`action` 按动作精确筛选；`patient` 对 `subject`/`detail` 做模糊匹配（用于“这个病人做过什么”的追查）。
+返回体额外带 `actions`（当前库里出现过的动作清单），前端下拉即由它填充。
 
 ```json
 {"items": [{"ts": "2026-12-14T08:17:38+00:00", "actor": "演示医生",
             "action": "predict", "subject": "NLST-105742",
-            "detail": "p_cal=0.941 tier=high 病例=case1_high_malignant"}]}
+            "detail": "p_cal=0.941 tier=high 病例=case1_high_malignant"}],
+ "actions": ["predict", "report", "followup", "export_csv", "login"]}
 ```
 
-`action` 目前有：`predict` / `report` / `followup` / `export_csv` / `login` / `login_failed`。
+`action` 目前有：`predict` / `report` / `followup` / `export_csv` / `login` / `login_failed` / `import` / `import_case`。
 审计是**旁路**：写库失败不会影响医生拿到结论。
 
 ## 11. 登录与身份

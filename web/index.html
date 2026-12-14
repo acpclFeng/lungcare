@@ -131,6 +131,16 @@
   .fuadd input[type=number]{width:110px}
   .st-grow{color:#b91c1c}.st-indet{color:#b45309}.st-stable{color:#166534}
   .st-shrink{color:#0e7490}.st-lost{color:#7c3aed}.st-new{color:#475569}
+  .states{display:flex;gap:6px;flex-wrap:wrap;margin-bottom:10px}
+  .states .s{font-size:12px;padding:3px 10px;border-radius:999px;
+    border:1px solid var(--line);color:var(--muted);background:#fff}
+  .states .s.on{color:#fff;border-color:transparent}
+  .states .s.on.st-grow{background:#b91c1c}
+  .states .s.on.st-indet{background:#b45309}
+  .states .s.on.st-stable{background:#166534}
+  .states .s.on.st-shrink{background:#0e7490}
+  .states .s.on.st-lost{background:#7c3aed}
+  .states .s.on.st-new{background:#475569}
   .h3r{float:right;font-weight:400;font-size:12.5px}
   .mini{color:var(--accent);text-decoration:none;margin-left:12px}
   .mini:hover{text-decoration:underline}
@@ -160,6 +170,36 @@
     border:1px solid var(--line);border-radius:8px;font-size:13px}
   .dlg .msg{font-size:12px;color:#b91c1c;min-height:16px;margin-bottom:8px}
   .dlg .row{display:flex;gap:8px;justify-content:flex-end}
+  .vstrip{position:relative;height:26px;border-radius:6px;
+    background:linear-gradient(90deg,#dcfce7 0 15%,#fef3c7 15% 65%,#fee2e2 65% 100%)}
+  .vstrip i{position:absolute;top:50%;width:6px;height:12px;margin:-6px 0 0 -3px;
+    background:#334155;border-radius:2px;opacity:.55}
+  .vstrip .mid{position:absolute;top:0;bottom:0;width:2px;margin-left:-1px;
+    background:#0f172a;opacity:.8}
+  .vstrip-cap{font-size:12px;color:var(--muted);margin-top:5px}
+  @media(max-width:640px){
+    html,body{max-width:100%;overflow-x:hidden}
+    .top .wrap{padding:10px 12px;flex-wrap:wrap;gap:6px;height:auto;min-height:52px}
+    .brand{font-size:15px}
+    .tag{display:none}
+    .brand + span, .brand{width:auto}
+    .main{grid-template-columns:minmax(0,1fr);padding:12px}
+    aside,section{min-width:0;max-width:100%}
+    aside{margin-bottom:4px}
+    .caselist{max-height:210px;overflow-y:auto}
+    .card{max-width:100%;box-sizing:border-box}
+    .cohortwrap{overflow-x:auto}
+    .cohorttbl{display:block;overflow-x:auto}
+    .verdict>*{padding:14px}
+    .big .num{font-size:40px}
+    .fugrid{grid-template-columns:1fr}
+    .futable{display:block;overflow-x:auto}
+    .fuadd{gap:8px}
+    .fuadd input{width:100%;box-sizing:border-box}
+    .fuadd input[type=number]{width:100%}
+    .pad{padding:0 12px 12px}
+    textarea{min-height:200px}
+  }
 </style>
 </head>
 <body>
@@ -197,6 +237,11 @@
       <div class="card">
         <h3>演示病例<a href="#" class="mini" id="lnkCohort">队列看板</a><a href="#" class="mini" id="lnkImportCase">导入病例</a></h3>
         <input type="file" id="caseFile" accept=".npz" hidden />
+        <div class="pad" style="padding:0 16px 2px">
+          <input id="caseSearch" placeholder="搜患者编号 / 风险（如 NLST-105742、高危）"
+                 style="width:100%;box-sizing:border-box;padding:7px 10px;border:1px solid var(--line);
+                        border-radius:8px;font-size:12.5px" />
+        </div>
         <div class="pad" id="caseMsg" style="padding:0 16px;font-size:12px;color:var(--sub)"></div>
         <div class="caselist" id="caseList"><div class="empty">加载中…</div></div>
       </div>
@@ -273,6 +318,7 @@
             <span><i style="background:#fee2e2"></i>高危 → 3 个月</span>
             <span><i style="background:rgba(51,65,85,.18)"></i>竖条 = 18 视图分歧区间</span>
           </div>
+          <div id="viewStrip" style="margin-top:10px"></div>
         </div>
         <div class="btns">
           <button class="primary" id="btnReport" disabled>生成结构化报告</button>
@@ -281,7 +327,8 @@
       </div>
 
       <div class="card" style="margin-top:14px" id="reportCard">
-        <h3>③ 报告草稿 <span style="font-weight:400;font-size:12.5px;color:var(--muted)">（医生可直接改字后签字，模型只给草稿）</span></h3>
+        <h3>③ 报告草稿 <span style="font-weight:400;font-size:12.5px;color:var(--muted)">（医生可直接改字后签字，模型只给草稿）</span>
+          <a href="#" class="mini" id="lnkPrintReport">打印 / 存 PDF</a></h3>
         <div class="pad">
           <textarea id="reportText" placeholder="点击「生成结构化报告」后，这里会出现三段式草稿……"></textarea>
           <div class="meta"><span id="reportMeta">—</span><span id="reportStamp"></span></div>
@@ -296,11 +343,12 @@
       <div class="card" style="margin-top:14px">
         <h3>⑤ 纵向随访与生长判读 <span style="font-weight:400;font-size:12.5px;color:var(--muted)">（径线 → 体积倍增时间 VDT → 状态 → 复查计划）</span><span class="tag" id="fuSeed" style="display:none">示例径线</span>
           <span class="h3r">
-            <a class="mini" href="/api/nodules/export.csv" download>汇总 CSV</a>
-            <a class="mini" href="/api/nodules/export.csv?kind=records" download>逐次径线 CSV</a>
+            <a class="mini csvdl" href="#" data-url="/api/nodules/export.csv?kind=summary" data-name="followup_summary.csv">汇总 CSV</a>
+            <a class="mini csvdl" href="#" data-url="/api/nodules/export.csv?kind=records" data-name="followup_records.csv">逐次径线 CSV</a>
           </span>
         </h3>
         <div class="pad">
+          <div class="states" id="fuStates"></div>
           <div class="fugrid" id="fuGrid"></div>
           <div class="funarr" id="fuNarr">尚未加载</div>
           <table class="futable" id="fuTable"></table>
@@ -313,6 +361,15 @@
 
           <details class="auditbox">
             <summary>审计日志（最近 10 条操作）</summary>
+            <div style="display:flex;gap:8px;flex-wrap:wrap;margin:6px 0;align-items:center">
+              <select id="auditAction" style="padding:6px 8px;border:1px solid var(--line);border-radius:8px;font-size:12.5px">
+                <option value="">全部操作</option>
+              </select>
+              <input id="auditPatient" placeholder="患者 ID（如 NLST-105742）"
+                     style="padding:6px 9px;border:1px solid var(--line);border-radius:8px;font-size:12.5px" />
+              <button id="btnAuditQuery" type="button">查询</button>
+              <span id="auditMsg" style="font-size:12px;color:var(--muted)"></span>
+            </div>
             <table class="futable" id="auditTable"></table>
           </details>
         </div>
@@ -490,6 +547,10 @@
     growing: "生长中", indeterminate: "生长待定", stable: "稳定",
     shrinking: "缩小", lost: "失访", new: "新发现",
   };
+  const AUDIT_CN = {
+    predict: "模型推理", report: "生成报告", followup: "补录径线",
+    import: "CSV 导入", import_case: "导入病例",
+  };
 
   async function loadCohort() {
     const body = $("cohortBody"), sum = $("cohortSum");
@@ -566,6 +627,12 @@
     e.preventDefault();
     downloadCsv("/api/cohort/import.csv", "cohort_import_template.csv");
   };
+  document.querySelectorAll("a.csvdl").forEach((a) => {
+    a.onclick = (e) => {
+      e.preventDefault();
+      downloadCsv(a.dataset.url, a.dataset.name);
+    };
+  });
   $("cohortFile").onchange = async (ev) => {
     const f = ev.target.files[0];
     if (!f) return;
@@ -641,6 +708,23 @@
     $("btnFollowup").disabled = false;
     $("btnReport").dataset.pid = d.patient_id;
     $("btnFollowup").dataset.pid = d.patient_id;
+
+    // 18 个视图各自的风险：把「区间」拆给医生看，一条一条都在图上
+    const pv = d.p_views || [];
+    if (pv.length) {
+      const mn = Math.min.apply(null, pv), mx = Math.max.apply(null, pv);
+      const dots = pv.map((v) => {
+        const x = (Math.max(0, Math.min(1, v)) * 100).toFixed(1);
+        return `<i style="left:${x}%" title="视图风险 ${v.toFixed(3)}"></i>`;
+      }).join("");
+      const mid = (Math.max(0, Math.min(1, d.p_cal)) * 100).toFixed(1);
+      $("viewStrip").innerHTML =
+        `<div class="vstrip">${dots}<span class="mid" style="left:${mid}%" title="平均后校准风险"></span></div>
+         <div class="vstrip-cap">18 个视图各自的风险：最低 ${mn.toFixed(2)} · 最高 ${mx.toFixed(2)} ·
+           分歧 ${(mx - mn).toFixed(2)}（竖线 = 平均后校准值 ${d.p_cal.toFixed(2)}；区间 = 视图均值的 95% 界，1.96·sd/√n）</div>`;
+    } else {
+      $("viewStrip").innerHTML = "";
+    }
   }
 
   // ── ⑤ 纵向随访与生长判读 ──────────────────────────────────────────────
@@ -684,6 +768,15 @@
         <div class="v ${STATE_CLS[s.state] || ""}">${s.state_cn || "—"}</div>
         <div style="font-size:12px;color:var(--muted);margin-top:2px">${nx}</div></div>`;
 
+    // 六态状态机：把「现在在哪一态」直接画出来
+    const ORDER = ["new", "growing", "indeterminate", "stable", "shrinking", "lost"];
+    const LABEL = { new: "新发现", growing: "生长中", indeterminate: "生长待定",
+                    stable: "稳定", shrinking: "缩小", lost: "失访" };
+    $("fuStates").innerHTML = ORDER.map((st) =>
+      `<span class="s ${STATE_CLS[st] || ""} ${s.state === st ? "on" : ""}"
+             title="${st === "lost" ? "超过计划复查日 90 天未复查" : "按 VDT 与复查计划判定"}">${LABEL[st]}</span>`).join("")
+      + `<span class="s" style="border:none">← 生长中不因逾期降级</span>`;
+
     $("fuNarr").textContent = d.narrative || "—";
 
     const recs = d.records || [];
@@ -707,20 +800,45 @@
   // 审计日志：只在展开时拉一次，避免每点一个病例都多打一次接口
   async function loadAudit() {
     try {
-      const d = await (await api("/api/audit?limit=10")).json();
+      const qs = new URLSearchParams({ limit: "30" });
+      const act = $("auditAction").value;
+      const pat = $("auditPatient").value.trim();
+      if (act) qs.set("action", act);
+      if (pat) qs.set("patient", pat);
+      const d = await (await api("/api/audit?" + qs.toString())).json();
+      // 动作下拉：只在第一次填，保留当前选中项
+      if (!window.__auditActionsFilled && d.actions) {
+        const sel = $("auditAction");
+        d.actions.forEach((a) => {
+          const o = document.createElement("option");
+          o.value = a; o.textContent = AUDIT_CN[a] || a;
+          sel.appendChild(o);
+        });
+        window.__auditActionsFilled = true;
+      }
       const items = d.items || [];
       const rows = items.map((a) => `<tr>
         <td class="num" style="white-space:nowrap">${(a.ts || "").replace("T", " ").slice(5, 19)}</td>
-        <td>${a.action}</td><td>${a.subject}</td>
+        <td>${AUDIT_CN[a.action] || a.action}</td><td>${a.subject}</td>
         <td style="color:var(--muted)">${(a.detail || "").slice(0, 48)}</td></tr>`).join("");
       $("auditTable").innerHTML =
         `<thead><tr><th>时间</th><th>动作</th><th>对象</th><th>详情</th></tr></thead>
          <tbody>${rows || '<tr><td colspan="4" style="color:var(--muted)">暂无记录</td></tr>'}</tbody>`;
+      $("auditMsg").textContent = `共 ${items.length} 条`;
     } catch (e) {
       $("auditTable").innerHTML = `<tbody><tr><td style="color:var(--muted)">读取失败</td></tr></tbody>`;
+      $("auditMsg").textContent = "";
     }
   }
   document.querySelector(".auditbox summary").addEventListener("click", loadAudit);
+  $("btnAuditQuery").onclick = loadAudit;
+  $("auditAction").onchange = loadAudit;
+  $("caseSearch").addEventListener("input", () => {
+    const q = $("caseSearch").value.trim().toLowerCase();
+    document.querySelectorAll("#caseList .case").forEach((el) => {
+      el.style.display = (!q || el.textContent.toLowerCase().includes(q)) ? "" : "none";
+    });
+  });
 
   $("btnAddFu").onclick = async () => {    if (!CUR) return;
     const dt = $("fuDate").value, mm = parseFloat($("fuMm").value);
@@ -769,6 +887,39 @@
   $("btnFollowup").onclick = () => {
     const pid = $("btnFollowup").dataset.pid;
     if (pid) loadTimeline(pid);
+  };
+
+  // 打印 / 存 PDF：开一个干净的报告页，直接调浏览器的打印对话框
+  $("lnkPrintReport").onclick = (e) => {
+    e.preventDefault();
+    const text = ($("reportText").value || "").trim();
+    if (!text) { alert("请先点「生成结构化报告」"); return; }
+    const pid = $("btnReport").dataset.pid || "";
+    const meta = $("reportMeta").textContent || "";
+    const stamp = $("reportStamp").textContent || "";
+    const esc = (s) => String(s).replace(/[&<>]/g,
+      (ch) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;" }[ch]));
+    const w = window.open("", "_blank", "width=820,height=900");
+    if (!w) { alert("浏览器拦截了新窗口，请允许弹窗后再试"); return; }
+    w.document.write(`<!doctype html><html lang="zh-CN"><head><meta charset="utf-8">
+      <title>肺影随访报告草稿 ${esc(pid)}</title>
+      <style>
+        body{font-family:"Microsoft YaHei","PingFang SC",sans-serif;color:#111;margin:40px;line-height:1.9}
+        h1{font-size:20px;margin:0 0 4px}
+        .sub{color:#666;font-size:12.5px;margin-bottom:18px}
+        .head{border-bottom:1px solid #ccc;padding-bottom:10px;margin-bottom:16px;font-size:13px}
+        pre{white-space:pre-wrap;word-break:break-word;font-family:inherit;font-size:14px;margin:0}
+        .foot{margin-top:26px;padding-top:10px;border-top:1px solid #ccc;color:#666;font-size:12px}
+        @media print{ body{margin:12mm} }
+      </style></head><body>
+      <h1>肺影随访 · 肺结节纵向随访报告草稿</h1>
+      <div class="sub">研究演示 · 非医疗器械 ｜ ${esc(pid)} ｜ ${esc(meta)} ${esc(stamp)}</div>
+      <div class="head">报告为医生可编辑草稿；签字前请核对风险分层、随访间隔与影像描述。</div>
+      <pre>${esc(text)}</pre>
+      <div class="foot">本结果由算法生成，仅供临床参考，最终诊断以医师意见为准。</div>
+      </body></html>`);
+    w.document.close();
+    setTimeout(() => { try { w.focus(); w.print(); } catch (err) { /* 用户可手动 Ctrl+P */ } }, 300);
   };
 
   async function loadTimeline(pid) {
