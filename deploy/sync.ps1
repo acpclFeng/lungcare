@@ -1,4 +1,4 @@
-# 把本机仓库同步到 ECS 并重启服务（Windows PowerShell 版）
+﻿# 把本机仓库同步到 ECS 并重启服务（Windows PowerShell 版）
 #
 # 用法（在宿主机上执行，不是服务器上）：
 #   .\deploy\sync.ps1

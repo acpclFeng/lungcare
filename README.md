@@ -120,6 +120,17 @@ docker build -t lungcare .
 docker run -d --name lungcare -p 8098:8098 --env-file .env lungcare
 ```
 
+### 在本机改完代码后，同步到服务器
+
+Windows 本机（仓库根目录）：
+
+```powershell
+powershell -ExecutionPolicy Bypass -File .\deploy\sync.ps1
+```
+
+它会 scp 代码/病例数据并 `systemctl restart lungcare`，最后 curl `/api/healthz` 自检。
+Linux/macOS 直接用 `scp -r` 或先 `git push` 再在服务器 `git pull`。
+
 ## 环境变量
 
 | 变量 | 默认 | 说明 |
