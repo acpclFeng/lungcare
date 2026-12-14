@@ -133,6 +133,30 @@ docker run -d --name lungcare -p 8098:8098 --env-file .env lungcare
 
 完整样例见 [`.env.example`](.env.example)。
 
+## 鉴权（RBAC + JWT）
+
+默认**关闭**，因为竞赛演示要一键打开页面。设 `AUTH_ENABLED=1` 后：
+
+```bash
+export AUTH_ENABLED=1
+export JWT_SECRET=换成你自己的随机串       # 不设就用开发默认值，千万别上生产
+
+curl -s -X POST localhost:8098/api/login \
+  -H 'Content-Type: application/json' \
+  -d '{"username":"doctor","password":"demo1234"}'
+# → {"token":"eyJ...","role":"doctor", ...}
+
+curl -s -X POST localhost:8098/api/predict_case \
+  -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' \
+  -d '{"case":"case1_high_malignant"}'
+```
+
+规则很简单：**读接口开放，写接口要票**。`/api/healthz`、`/api/cases`、`/api/case/{c}/slice`
+不拦（不然页面都打不开），`predict / predict_case / report / followups / export / audit`
+要 `doctor` 及以上。密码用 PBKDF2-HMAC-SHA256（20 万轮）存，JWT 是 HS256、8 小时有效。
+
+两个演示账号：`doctor / demo1234`、`admin / admin1234`。首次登录时自动建表并播种。
+
 ## 主要接口
 
 | 方法 | 路径 | 说明 |
@@ -164,7 +188,7 @@ deploy/install.sh     ECS 一键部署
 deploy/lungcare.service  systemd 单元
 data/cases/           5 个演示病例（npz + manifest）
 tools/                病例挑选、指标复算等脚本
-tests/                58 项自动化测试（决策层 / 随访层 / HTTP 接口 / CSV / 审计）
+tests/                70 项自动化测试（决策层 / 随访层 / HTTP 接口 / CSV / 审计）
 ```
 
 ### 三层分离是刻意的
@@ -191,7 +215,7 @@ tests/                58 项自动化测试（决策层 / 随访层 / HTTP 接�
 ```bash
 python tools/pick_cases.py        # 重新挑 5 个演示病例（会打印每例的 p / 区间 / 分层）
 python tools/repick_case3.py      # 按 ROI 质量重挑中间地带那个病例
-python -m pytest -q               # 58 项单测，约 1 秒
+python -m pytest -q               # 70 项单测，约 1 秒
 ```
 
 ## 免责声明

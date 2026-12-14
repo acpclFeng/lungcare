@@ -24,13 +24,13 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 import numpy as np
-from fastapi import FastAPI, File, Form, HTTPException, UploadFile
+from fastapi import Depends, FastAPI, File, Form, HTTPException, Request, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, Response
 from pydantic import BaseModel
 
 # 服务端唯一允许依赖的决策逻辑（纯标准库）——注意：这里绝不 import api.infer
-from api import clinical, llm
+from api import auth, clinical, llm
 from api.decide import THR, reason_text, triage, triage_cn
 
 # --------------------------------------------------------------------------- #
@@ -285,6 +285,61 @@ def init_db() -> None:
 
 def _now() -> str:
     return datetime.now(timezone.utc).isoformat(timespec="seconds")
+
+
+# ── 鉴权（AUTH_ENABLED=1 时生效，默认关闭以便演示） ────────────────────────
+
+def ensure_users() -> None:
+    """建用户表并按需播两个演示账号。用懒建表而不是塞进 init_db，
+    是因为 init_db 里 sqlite / mysql 两套 DDL 已经很长，鉴权表结构两边一致，
+    单独一条 CREATE TABLE IF NOT EXISTS 更不容易改坏。"""
+    with get_conn() as c:
+        c.execute(
+            """CREATE TABLE IF NOT EXISTS users (
+                   username VARCHAR(64) PRIMARY KEY,
+                   pass_hash VARCHAR(255) NOT NULL,
+                   role VARCHAR(16) NOT NULL,
+                   created_at VARCHAR(32)
+               )"""
+        )
+        row = c.execute("SELECT COUNT(*) FROM users").fetchone()
+        if row and int(row[0]) == 0:
+            for name, pwd, role in (("doctor", "demo1234", "doctor"),
+                                    ("admin", "admin1234", "admin")):
+                c.execute(
+                    "INSERT INTO users (username, pass_hash, role, created_at) VALUES (?, ?, ?, ?)",
+                    (name, auth.hash_password(pwd), role, _now()),
+                )
+
+
+def get_user(username: str) -> dict | None:
+    with get_conn() as c:
+        row = c.execute(
+            "SELECT username, pass_hash, role FROM users WHERE username = ?", (username,)
+        ).fetchone()
+    if not row:
+        return None
+    return {"username": row[0], "pass_hash": row[1], "role": row[2]}
+
+
+def current_user(request: Request) -> dict:
+    """解析 Bearer token。未开启鉴权时返回一个匿名管理员，让演示与测试不受影响。"""
+    if not auth.auth_enabled():
+        return {"username": "demo", "role": "admin"}
+    raw = request.headers.get("authorization", "")
+    if not raw.lower().startswith("bearer "):
+        raise HTTPException(401, "缺少令牌：请先 POST /api/login")
+    try:
+        payload = auth.decode_token(raw[7:].strip())
+    except auth.TokenError as e:
+        raise HTTPException(401, f"令牌无效：{e}") from None
+    return {"username": str(payload.get("sub")), "role": str(payload.get("role"))}
+
+
+def require_role(user: dict, need: str = "doctor") -> dict:
+    if not auth.has_role(user, need):
+        raise HTTPException(403, f"需要 {need} 角色")
+    return user
 
 
 def save_visit(patient_id: str, p_cal: float, lo: float, hi: float, tier: str,
@@ -593,6 +648,7 @@ def healthz():
 
 @app.post("/api/predict")
 async def api_predict(
+    request: Request,
     file_t0: UploadFile = File(...),
     file_t1: UploadFile = File(...),
     patient_id: str | None = Form(None),
@@ -687,7 +743,7 @@ def api_case_slice(case: str, t: int = 0, z: int = 8, scale: int = 4):
 
 
 @app.post("/api/predict_case")
-def api_predict_case(req: CaseRequest):
+def api_predict_case(req: CaseRequest, user: dict = Depends(current_user)):
     """按病例名推理。走的是真数据（(2,16,64,64)），比上传截图那条路更接近真实场景。"""
     npz_path = CASES_DIR / f"{req.case}.npz"
     mf = CASES_DIR / "manifest.json"
@@ -740,7 +796,7 @@ def api_predict_case(req: CaseRequest):
 
 
 @app.post("/api/report")
-def api_report(req: ReportRequest):
+def api_report(req: ReportRequest, user: dict = Depends(current_user)):
     """根据患者最近一条随访记录生成报告草稿并落库（version 按患者自增）。"""
     visit = latest_visit(req.patient_id)
     if visit is None:
@@ -867,7 +923,7 @@ def api_nodule(case_id: str):
 
 
 @app.post("/api/nodule/{case_id}/followups")
-def api_add_followup(case_id: str, req: FollowupRequest):
+def api_add_followup(case_id: str, req: FollowupRequest, user: dict = Depends(current_user)):
     """补录一次径线测量，随后返回最新的判读结果。"""
     try:
         exam_date = clinical.parse_date(req.exam_date).isoformat()
@@ -915,13 +971,13 @@ def _csv(rows: list) -> str:
 
 
 @app.get("/api/audit")
-def api_audit(limit: int = 50):
+def api_audit(limit: int = 50, user: dict = Depends(current_user)):
     """最近的审计记录（谁、什么时候、对哪个病例做了什么）。"""
     return {"items": list_audit(limit)}
 
 
 @app.get("/api/nodules/export.csv")
-def api_export_csv(kind: str = "summary"):
+def api_export_csv(kind: str = "summary", user: dict = Depends(current_user)):
     """导出 CSV：kind=summary 出一行一个结节的汇总；kind=records 出逐次径线。"""
     cases = [it.get("case") for it in _all_cases() if it.get("case")]
     view = [nodule_view(c) for c in cases]
@@ -955,3 +1011,30 @@ def api_export_csv(kind: str = "summary"):
         content=_csv(rows).encode("utf-8-sig"),      # 带 BOM，Excel 打开不乱码
         media_type="text/csv; charset=utf-8",
         headers={"Content-Disposition": f'attachment; filename="{fname}"'})
+
+# ── 登录 ────────────────────────────────────────────────────────────────────
+class LoginRequest(BaseModel):
+    username: str
+    password: str
+
+
+@app.post("/api/login")
+def api_login(req: LoginRequest):
+    """换一张 JWT。仅当 AUTH_ENABLED=1 时其它写接口才校验它。"""
+    ensure_users()
+    u = get_user(req.username.strip())
+    if not u or not auth.verify_password(req.password, u["pass_hash"]):
+        audit("login_failed", req.username, "密码错误或用户不存在")
+        raise HTTPException(401, "用户名或密码错误")
+    token = auth.issue_token(u["username"], u["role"])
+    audit("login", u["username"], f"role={u['role']}", actor=u["username"])
+    return {"token": token, "token_type": "bearer", "username": u["username"],
+            "role": u["role"], "expires_in": auth.DEFAULT_TTL,
+            "auth_enabled": auth.auth_enabled()}
+
+
+@app.get("/api/me")
+def api_me(user: dict = Depends(current_user)):
+    """当前身份，前端用它决定要不要显示"审计"入口。"""
+    return {"username": user["username"], "role": user["role"],
+            "auth_enabled": auth.auth_enabled()}
