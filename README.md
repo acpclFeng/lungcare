@@ -148,6 +148,14 @@ powershell -ExecutionPolicy Bypass -File deploy\deploy_with_timing.ps1 -Server 1
 写出 `deploy/timings.json`（同时上传到服务器 `/opt/lungcare/deploy/timings.json`）。
 实测本机 → ECS 一次全量部署约 **16 秒**（见 `deploy/timings.json`）。
 
+### CodeArts Skill：rds-provision（开通 / 复用 RDS，写回连接串）
+
+由 CodeArts 代码智能体用 skill-creator 生成，留存于 `skills/rds-provision/`（本地生效路径 `.codeartsdoer/skills/rds-provision/`）。
+固定规则：按需 `postPaid`、白名单仅放行内网段（禁止 `0.0.0.0/0`）、同名实例先查后建幂等、
+库 / 账号（按库授权读写）/ 白名单存在即跳过、密码运行时输入不硬编码、连接串写入独立的 `lungcare.env` 不直接改项目 `.env`。
+2026-12-14 在 `cn-east-3` 复用 `rds-6525` 实测跑通（创建账号 `lungcare`、补授权、ECS 连接验证 `SHOW DATABASES` / `SELECT VERSION() = 8.4.7`）。
+详见 `skills/rds-provision/README.md`。
+
 ## 环境变量
 
 | 变量 | 默认 | 说明 |

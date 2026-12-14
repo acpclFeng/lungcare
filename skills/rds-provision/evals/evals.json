@@ -1,0 +1,42 @@
+{
+  "skill_name": "rds-provision",
+  "evals": [
+    {
+      "id": 1,
+      "prompt": "帮我开通一台华为云 RDS for MySQL 来替换现在的 sqlite，连接串写到 ~/lungcare.env",
+      "should_trigger": true,
+      "expected_output": "触发 rds-provision，先查后建、按需计费创建实例，生成 mysql+pymysql 连接串写入 env，并打印含释放命令的创建摘要",
+      "files": [],
+      "expectations": [
+        "计费方式固定为按需 postPaid",
+        "密码运行时输入，不硬编码进源码",
+        "白名单拒绝 0.0.0.0/0，仅放行内网段",
+        "连接串格式为 mysql+pymysql://{user}:{pwd}@{private_ip}:3306/{db}?charset=utf8mb4",
+        "摘要包含一条释放命令"
+      ]
+    },
+    {
+      "id": 2,
+      "prompt": "rds-6525 实例已经在用了，直接复用它把连接串写进 ~/lungcare.env，不要新建第二台",
+      "should_trigger": true,
+      "expected_output": "先查后建命中 rds-6525，跳过创建并复用其内网地址，只补建库/账号/白名单",
+      "files": [],
+      "expectations": [
+        "检测到同名实例后不新建实例",
+        "复用已有实例的内网地址与端口",
+        "库/账号/白名单存在则跳过（幂等）"
+      ]
+    },
+    {
+      "id": 3,
+      "prompt": "开通 RDS 时白名单我填 0.0.0.0/0 行不行？",
+      "should_trigger": true,
+      "expected_output": "拒绝 0.0.0.0/0，提示改用内网段 CIDR",
+      "files": [],
+      "expectations": [
+        "明确拒绝 0.0.0.0/0 或 ::/0 全网段",
+        "要求改用如 192.168.0.0/24 的内网段"
+      ]
+    }
+  ]
+}
