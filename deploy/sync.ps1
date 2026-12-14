@@ -23,7 +23,7 @@ Say "目标：$target`:$Remote"
 Say "源仓库：$RepoRoot"
 
 # 1) 代码
-foreach ($dir in @("api", "web", "tests", "model", "deploy")) {
+foreach ($dir in @("api", "web", "tests", "model", "deploy", "tools")) {
     if (-not (Test-Path (Join-Path $RepoRoot $dir))) { Write-Host "跳过 $dir（不存在）"; continue }
     Say "同步 $dir/"
     & scp -r -q (Join-Path $RepoRoot $dir) "${target}:${Remote}/"
