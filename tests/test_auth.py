@@ -56,7 +56,7 @@ def test_token_tamper_rejected():
 
 
 def test_token_payload_swap_rejected():
-    """把 role 改成 admin 但签名不动——必须失败，这是权限提升的典型攻击。"""
+    """把 role 改成 admin 但签名不动，必须失败，这是权限提升的典型攻击。"""
     doctor = auth.issue_token("doctor", "doctor")
     admin = auth.issue_token("admin", "admin")
     forged = doctor.split(".")[0] + "." + admin.split(".")[1] + "." + doctor.split(".")[2]
@@ -119,7 +119,7 @@ def test_audit_accessible_to_any_logged_in_role(client, monkeypatch):
 
 
 def test_open_routes_stay_open(client, monkeypatch):
-    """健康检查、病例列表、切片这些读接口不该被挡住——演示要能先打开页面。"""
+    """健康检查、病例列表、切片这些读接口不该被挡住，演示要能先打开页面。"""
     monkeypatch.setenv("AUTH_ENABLED", "1")
     assert client.get("/api/healthz").status_code == 200
     assert client.get("/api/cases").status_code == 200

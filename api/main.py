@@ -18,6 +18,7 @@ import io
 import json
 import math
 import os
+import re
 import sqlite3
 import threading
 from contextlib import asynccontextmanager, contextmanager
@@ -30,7 +31,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, Response
 from pydantic import BaseModel
 
-# 服务端唯一允许依赖的决策逻辑（纯标准库）——注意：这里绝不 import api.infer
+# 服务端唯一允许依赖的决策逻辑（纯标准库），注意：这里绝不 import api.infer
 from api import auth, cache, clinical, llm
 from api.decide import THR, reason_text, triage, triage_cn
 
@@ -43,6 +44,15 @@ META_PATH = BASE_DIR / "model" / "lung.json"               # 模型元信息（T
 WEB_INDEX = BASE_DIR / "web" / "index.html"                # 前端占位页
 DATA_DIR = BASE_DIR / "data"
 CASES_DIR = DATA_DIR / "cases"                             # 演示病例（tools/pick_cases.py 生成）
+
+_CASE_RE = re.compile(r"^[A-Za-z0-9_-]{1,64}$")
+
+
+def _safe_case(case: str) -> str:
+    """病例名只允许字母、数字、- 和 _，挡住 ../ 之类的路径穿越。"""
+    if not _CASE_RE.fullmatch(case or ""):
+        raise HTTPException(status_code=400, detail="病例名只能由字母、数字、- 与 _ 组成")
+    return case
 
 # 推理后端：onnx（默认，需模型文件）或 stub（无模型演示）
 INFER_BACKEND = os.getenv("INFER_BACKEND", "onnx").strip().lower()
@@ -77,7 +87,7 @@ class _MySQLConn:
     """把 pymysql 连接包装成和 sqlite3.Connection 一样的用法。
 
     只做两件事：占位符 `?` 翻译成 `%s`、把 executescript 拆成逐条执行。
-    业务代码不必知道自己连的是 sqlite 还是 RDS——这是当初预留 DATABASE_URL 的意义。
+    业务代码不必知道自己连的是 sqlite 还是 RDS，这是当初预留 DATABASE_URL 的意义。
     """
 
     def __init__(self, raw):
@@ -478,8 +488,8 @@ def load_patch_from_image(file_bytes: bytes) -> np.ndarray:
 
     步骤：PIL 转灰度 -> resize((64,64)) -> 归一化到 [0,1] -> 沿 z 轴 repeat 成 16 层。
 
-    注意：真实场景应直接读取 DICOM / npy（保留真实 HU 值与真正的 16 个相邻切片），
-    这里只是一个 Demo 简化——把单张 2D 截图复制成 16 层，用于打通链路。
+    注意：真实场景应直接读取 DICOM / npy（保留真实 HU 值与实际的 16 个相邻切片），
+    这里只是一个 Demo 简化，把单张 2D 截图复制成 16 层，用于打通链路。
     """
     from PIL import Image
 
@@ -732,6 +742,8 @@ async def api_predict(
     """上传 T0 / T1 两张 ROI 图片，返回校准风险、区间、分层与随访建议。"""
     data_t0 = await file_t0.read()
     data_t1 = await file_t1.read()
+    if len(data_t0) > 16 * 1024 * 1024 or len(data_t1) > 16 * 1024 * 1024:
+        raise HTTPException(status_code=413, detail="单张图片过大（上限 16MB）")
 
     pid = (patient_id or "").strip()
     if not pid:
@@ -798,8 +810,9 @@ def api_case_slice(case: str, t: int = 0, z: int = 8, scale: int = 4):
     """病例某一时点、某一层的 64×64 ROI，渲染成放大后的 PNG，供前端做 T0/T1 对照。
 
     节点 ROI 已经是 [0,1] 的归一化灰度，这里只做整数倍最近邻放大，
-    不插值、不锐化——宁可看着"像素块"，也不要让医生以为看到的是原始分辨率影像。
+    不插值、不锐化，宁可看着"像素块"，也不要让医生以为看到的是原始分辨率影像。
     """
+    case = _safe_case(case)
     npz_path = CASES_DIR / f"{case}.npz"
     if not npz_path.exists():
         raise HTTPException(status_code=404, detail=f"病例 {case!r} 不存在")
@@ -828,8 +841,8 @@ async def api_case_import(file: UploadFile = File(...),
                           user: dict = Depends(current_user)):
     """从一份 .npz 导入真实 ROI 病例，立刻跑一遍模型并把结果写进 manifest。
 
-    这是「自己导入数据」的完整形态：上传的 (2,16,64,64) 就是模型真正的输入，
-    不是截图——导入后该病例会出现在左侧列表里，可以走完全部推理/报告/随访流程。
+    这是「自己导入数据」的完整形态：上传的 (2,16,64,64) 就是模型实际的输入，
+    不是截图，导入后该病例会出现在左侧列表里，可以走完全部推理/报告/随访流程。
     """
     raw = await file.read()
     if len(raw) > 64 * 1024 * 1024:
@@ -898,7 +911,8 @@ async def api_case_import(file: UploadFile = File(...),
     add_followup(case_id, datetime.now(timezone.utc).strftime("%Y-%m-%d"),
                  float(lesion_mm) or 5.0, "导入", source="import")
     audit("import_case", pid,
-          f"{'覆盖' if existing is not None else '导入'} tier={tier} p_cal={p_cal:.3f} 病例={case_id}")
+          f"{'覆盖' if existing is not None else '导入'} tier={tier} p_cal={p_cal:.3f} 病例={case_id}",
+          actor=_actor(user))
     return {"case": case_id, "patient_id": pid, "p_cal": p_cal, "lo": lo,
             "hi": hi, "tier": tier, "interval_months": months,
             "reason": meta["reason"], "p_views": p_views, "model": model_name,
@@ -908,15 +922,16 @@ async def api_case_import(file: UploadFile = File(...),
 @app.post("/api/predict_case", summary="按病例名推理（输入真数据，非截图）", tags=["推理"])
 def api_predict_case(req: CaseRequest, user: dict = Depends(current_user)):
     """按病例名推理。走的是真数据（(2,16,64,64)），比上传截图那条路更接近真实场景。"""
-    npz_path = CASES_DIR / f"{req.case}.npz"
+    case = _safe_case(req.case)
+    npz_path = CASES_DIR / f"{case}.npz"
     mf = CASES_DIR / "manifest.json"
     if not npz_path.exists() or not mf.exists():
-        raise HTTPException(status_code=404, detail=f"病例 {req.case!r} 不存在")
+        raise HTTPException(status_code=404, detail=f"病例 {case!r} 不存在")
 
     meta = next((it for it in json.loads(mf.read_text(encoding="utf-8"))
-                 if it["case"] == req.case), None)
+                 if it.get("case") == case), None)
     if meta is None:
-        raise HTTPException(status_code=404, detail=f"manifest 里没有 {req.case!r}")
+        raise HTTPException(status_code=404, detail=f"manifest 里没有 {case!r}")
 
     pid = (req.patient_id or meta.get("patient_id") or f"NLST-{meta['pid']}").strip()
     roi = np.load(npz_path)["roi"].astype(np.float32)          # (2,16,64,64)
@@ -937,7 +952,7 @@ def api_predict_case(req: CaseRequest, user: dict = Depends(current_user)):
         try:
             if INFER_BACKEND == "stub":
                 p_cal, lo, hi, p_views = _stub_predict(
-                    req.case.encode("utf-8"), b"\x1fcase", pid)
+                    case.encode("utf-8"), b"\x1fcase", pid)
                 model_name, demo = "none", True
             else:
                 if not MODEL_PATH.exists():
@@ -955,11 +970,11 @@ def api_predict_case(req: CaseRequest, user: dict = Depends(current_user)):
     months, tier = triage(p_cal, lo, hi)
     reason = reason_text(tier, p_cal, lo, hi)
     save_visit(pid, p_cal, lo, hi, tier, months, reason, p_views, model_name, demo)
-    audit("predict", pid, f"p_cal={p_cal:.3f} tier={tier} 病例={req.case}")
+    audit("predict", pid, f"p_cal={p_cal:.3f} tier={tier} 病例={case}", actor=_actor(user))
 
     return {
         "patient_id": pid,
-        "case": req.case,
+        "case": case,
         "p_cal": p_cal,
         "lo": lo,
         "hi": hi,
@@ -981,6 +996,7 @@ def api_case_delete(case: str, user: dict = Depends(current_user)):
     内置的 5 个演示病例（source != "upload"）永远不可删，避免演示现场被一键清空。
     仅删除本病例自己的径线与该患者的随访/报告；审计日志保留（审计只追加不删除）。
     """
+    case = _safe_case(case)
     mf = CASES_DIR / "manifest.json"
     items = _all_cases()
     hit = next((it for it in items if it.get("case") == case), None)
@@ -1000,7 +1016,7 @@ def api_case_delete(case: str, user: dict = Depends(current_user)):
         c.execute("DELETE FROM visits WHERE patient_id = ?", (pid,))
         c.execute("DELETE FROM reports WHERE patient_id = ?", (pid,))
         c.execute("DELETE FROM imported_cases WHERE case_id = ?", (case,))
-    audit("delete_case", pid, f"病例={case}")
+    audit("delete_case", pid, f"病例={case}", actor=_actor(user))
     return {"deleted": case, "patient_id": pid}
 
 
@@ -1013,7 +1029,7 @@ def api_report(req: ReportRequest, user: dict = Depends(current_user)):
     text, source = render_report(visit)
     version = next_report_version(req.patient_id)
     save_report(req.patient_id, version, text, visit["demo"])
-    audit("report", req.patient_id, f"v{version} 来源={source}")
+    audit("report", req.patient_id, f"v{version} 来源={source}", actor=_actor(user))
     return {"report_text": text, "version": version, "demo": visit["demo"], "source": source}
 
 
@@ -1120,6 +1136,15 @@ def _all_cases() -> list:
         return json.loads(mf.read_text(encoding="utf-8"))
     except (OSError, ValueError):
         return []
+
+
+def _pid_of(meta: dict, case_id: str) -> str:
+    """患者编号：导入病例自带 patient_id，内置病例用 NLST-{pid} 拼出来。"""
+    if meta.get("patient_id"):
+        return str(meta["patient_id"])
+    if meta.get("pid") is not None:
+        return f"NLST-{meta['pid']}"
+    return case_id
 
 
 def ensure_import_table() -> None:
@@ -1310,6 +1335,11 @@ async def api_cohort_import(file: UploadFile = File(...), user: dict = Depends(c
         if not pid or not date or mm is None or not (0 < mm < 200):
             errors.append({"line": idx, "reason": "字段缺失或数值不合法"})
             continue
+        try:
+            date = clinical.parse_date(date).isoformat()
+        except ValueError:
+            errors.append({"line": idx, "reason": "exam_date 需为 YYYY-MM-DD"})
+            continue
         meta = _find_case_by_pid(pid)
         if meta is None:
             case_id = "m_" + "".join(ch for ch in pid if ch.isalnum() or ch in "-_").lower()[:40]
@@ -1326,7 +1356,7 @@ async def api_cohort_import(file: UploadFile = File(...), user: dict = Depends(c
         imported += 1
 
     if imported:
-        audit("import", f"{len(patients)} 名患者", f"{imported} 行径线（CSV）", user.get("username", "demo"))
+        audit("import", f"{len(patients)} 名患者", f"{imported} 行径线（CSV）", actor=_actor(user))
     return {"imported": imported, "patients": len(patients), "errors": errors}
 
 
@@ -1343,6 +1373,9 @@ def api_cohort_template():
 @app.post("/api/nodule/{case_id}/followups", summary="补录一次径线测量", tags=["随访"])
 def api_add_followup(case_id: str, req: FollowupRequest, user: dict = Depends(current_user)):
     """补录一次径线测量，随后返回最新的判读结果。"""
+    case_id = _safe_case(case_id)
+    if not _valid_case(case_id):
+        raise HTTPException(status_code=404, detail=f"病例 {case_id!r} 不存在")
     try:
         exam_date = clinical.parse_date(req.exam_date).isoformat()
     except ValueError:
@@ -1350,26 +1383,32 @@ def api_add_followup(case_id: str, req: FollowupRequest, user: dict = Depends(cu
     if not (1.0 <= req.diameter_mm <= 120.0):
         raise HTTPException(status_code=422, detail="diameter_mm 需在 1~120 mm 之间")
     add_followup(case_id, exam_date, req.diameter_mm, req.reader or "医生")
-    audit("followup", case_id, f"{exam_date} {req.diameter_mm}mm by {req.reader or '医生'}")
+    audit("followup", case_id, f"{exam_date} {req.diameter_mm}mm by {req.reader or '医生'}",
+          actor=_actor(user))
     return nodule_view(case_id)
 
 # --------------------------------------------------------------------------- #
-# 审计日志与 CSV 导出（功能：可追溯 / 可落地）
+# 审计日志与 CSV 导出（功能：可追溯 / 可实际应用）
 # --------------------------------------------------------------------------- #
 def audit(action: str, subject: str, detail: str = "", actor: str = "演示医生") -> None:
-    """记一条审计。写失败绝不影响主流程——审计是旁路，不是依赖。"""
+    """记一条审计。写失败绝不影响主流程，审计是旁路，不是依赖。"""
     try:
         with get_conn() as c:
             c.execute(
                 "INSERT INTO audit_log (ts, actor, action, subject, detail)"
                 " VALUES (?, ?, ?, ?, ?)",
                 (_now(), actor[:32], action[:32], subject[:64], detail[:400]))
-    except Exception:  # noqa: BLE001 —— 审计失败不该让医生看不到结论
+    except Exception:  # noqa: BLE001 ， 审计失败不该让医生看不到结论
         pass
+
+
+def _actor(user: dict | None) -> str:
+    return (user or {}).get("username") or "演示医生"
 
 
 def list_audit(limit: int = 50, action: str = "", patient: str = "") -> list:
     """最近的审计记录，支持按动作、按患者/病例 ID（模糊匹配）筛选。"""
+    limit = max(1, min(int(limit), 200))
     sql = "SELECT ts, actor, action, subject, detail FROM audit_log"
     cond, args = [], []
     if action:
@@ -1413,9 +1452,12 @@ def api_audit(limit: int = 50, action: str = "", patient: str = "",
 @app.get("/api/nodules/export.csv", summary="导出 CSV（summary 汇总 / records 逐次）", tags=["随访"])
 def api_export_csv(kind: str = "summary", user: dict = Depends(current_user)):
     """导出 CSV：kind=summary 出一行一个结节的汇总；kind=records 出逐次径线。"""
-    cases = [it.get("case") for it in _all_cases() if it.get("case")]
+    meta = {it.get("case"): it for it in _all_cases() if it.get("case")}
+    for it in _imported_cases():
+        if it.get("case"):
+            meta.setdefault(it["case"], it)
+    cases = list(meta)
     view = [nodule_view(c) for c in cases]
-    meta = {it.get("case"): it for it in _all_cases()}
 
     if kind == "records":
         rows = [["病例", "患者ID", "检查日期", "结节直径mm", "较上次mm", "录入", "数据来源"]]
@@ -1424,7 +1466,7 @@ def api_export_csv(kind: str = "summary", user: dict = Depends(current_user)):
             prev = None
             for r in v["records"]:
                 dm = "" if prev is None else round(r["diameter_mm"] - prev, 1)
-                rows.append([v["case"], f"NLST-{m.get('pid', '')}", r["exam_date"],
+                rows.append([v["case"], _pid_of(m, v["case"]), r["exam_date"],
                              r["diameter_mm"], dm, r.get("reader", ""), r.get("source", "")])
                 prev = r["diameter_mm"]
         fname = "nodule_records.csv"
@@ -1434,13 +1476,13 @@ def api_export_csv(kind: str = "summary", user: dict = Depends(current_user)):
         for v in view:
             m = meta.get(v["case"], {})
             s = v["summary"]
-            rows.append([v["case"], f"NLST-{m.get('pid', '')}", m.get("age"), m.get("sex"),
+            rows.append([v["case"], _pid_of(m, v["case"]), m.get("age"), m.get("sex"),
                          s["n_records"], s["d1"], s["vdt_days"], s["rate_mm_year"],
                          s["growth_cn"], s["state_cn"], s["next_exam"], s["overdue_days"],
                          v["narrative"]])
         fname = "nodule_summary.csv"
 
-    audit("export_csv", kind, f"{len(rows) - 1} 行")
+    audit("export_csv", kind, f"{len(rows) - 1} 行", actor=_actor(user))
     return Response(
         content=_csv(rows).encode("utf-8-sig"),      # 带 BOM，Excel 打开不乱码
         media_type="text/csv; charset=utf-8",

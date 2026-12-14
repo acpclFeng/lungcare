@@ -47,7 +47,7 @@ for k, j in enumerate(cands):
     if pid in used or y[j] != 1:
         continue
     mean_, std_, a0, a1 = roi_stats(pid)
-    if mean_ > 0.45 or std_ < 0.06:      # 太亮 / 太平 —— 缩略图上没东西可看
+    if mean_ > 0.45 or std_ < 0.06:      # 太亮 / 太平 ， 缩略图上没东西可看
         continue
     r = predict_patient(a0, a1, net0)
     months, tier = triage(r["p_cal"], r["lo"], r["hi"])

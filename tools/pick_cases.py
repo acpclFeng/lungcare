@@ -8,7 +8,7 @@
     recheck   → 区间跨过 0.65，转人工（模型自己说不准）
     再配一个良性对照（label=0 但落在 mid/high），说明模型会误报，我们不藏
 
-预测用的是**样本外**口径，而且**全部用 fold0 的权重**——因为服务端只带一个
+预测用的是**样本外**口径，而且**全部用 fold0 的权重**，因为服务端只带一个
 model/lung.onnx（就是 fold0）。用各折自己的模型挑病例，manifest 里的 p 和服务端
 跑出来的 p 会对不上，演示时数字当场打架。fold0 的患者对 fold0 模型本来也是留出的，
 所以这些 p 依然是诚实的样本外结果。
@@ -72,7 +72,7 @@ cfg = [
     ("case3_mid_malignant",   lambda d: d["tier"] == "mid" and d["label"] == 1 and solid(d, 0.30, 0.60)),
     # 低位：12 个月，离阈值留足余量
     ("case4_low_benign",      lambda d: d["tier"] == "low" and d["label"] == 0 and d["p"] < 0.03),
-    # 温和的假阳性：良性被判中危，建议 6 个月——错得"安全"，正好讲清楚代价
+    # 温和的假阳性：良性被判中危，建议 6 个月，错得"安全"，正好讲清楚代价
     ("case5_mid_falsepos",    lambda d: d["tier"] == "mid" and d["label"] == 0 and solid(d, 0.20, 0.55)),
 ]
 taken = set()

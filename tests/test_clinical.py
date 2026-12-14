@@ -26,7 +26,7 @@ def test_volume_of_10mm():
 
 
 def test_vdt_is_exact_when_volume_doubles():
-    """体积正好翻倍时，VDT 必须等于间隔天数——这是定义的直接推论。"""
+    """体积正好翻倍时，VDT 必须等于间隔天数，这是定义的直接推论。"""
     d0 = 10.0
     d1 = d0 * 2 ** (1 / 3)
     assert vdt(d0, d1, 400) == pytest.approx(400.0, abs=1e-6)
@@ -129,7 +129,7 @@ def test_state_lost_when_overdue():
 
 
 def test_growing_beats_lost():
-    """生长中的结节不因逾期而降级为失访——风险优先。"""
+    """生长中的结节不因逾期而降级为失访，风险优先。"""
     s = summarize([_rec("2023-01-01", 8.0), _rec("2024-01-01", 14.0)], plan_months=3,
                   today=date(2026, 1, 1))
     assert s["state"] == "growing"

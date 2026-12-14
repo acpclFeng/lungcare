@@ -112,7 +112,7 @@ def test_audit_records_predict_and_followup(client):
 
 
 def test_audit_swallows_db_errors(monkeypatch):
-    """审计写库失败只能在内部吞掉——它是旁路，不能把主流程带崩。"""
+    """审计写库失败只能在内部吞掉，它是旁路，不能把主流程带崩。"""
     import api.main as m
 
     def boom():
@@ -211,3 +211,32 @@ def test_case_import_overwrite_and_delete(client):
         mf = main.CASES_DIR / "manifest.json"
         mf.write_text(__import__("json").dumps(items, ensure_ascii=False, indent=2),
                       encoding="utf-8")
+
+
+def test_predict_case_rejects_path_traversal(client):
+    r = client.post("/api/predict_case", json={"case": "../manifest"})
+    assert r.status_code == 400
+
+
+def test_followup_on_unknown_case_404(client):
+    r = client.post("/api/nodule/no_such_case/followups",
+                    json={"exam_date": "2026-01-01", "diameter_mm": 5.0})
+    assert r.status_code == 404
+
+
+def test_cohort_import_rejects_bad_date(client):
+    csv = ("patient_id,exam_date,diameter_mm,reader\n"
+           "BAD-DATE,2026-13-40,5.0,张医生\n")
+    r = client.post("/api/cohort/import",
+                    files={"file": ("t.csv", csv.encode("utf-8"), "text/csv")})
+    assert r.status_code == 200
+    d = r.json()
+    assert d["imported"] == 0 and len(d["errors"]) == 1
+    assert "exam_date" in d["errors"][0]["reason"]
+
+
+def test_export_csv_includes_csv_imported_case(client):
+    r = client.get("/api/nodules/export.csv?kind=summary")
+    assert r.status_code == 200
+    assert "CLN-9001" in r.text
+    assert "m_cln-9001" in r.text

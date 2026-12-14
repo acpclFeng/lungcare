@@ -2,7 +2,7 @@
 """肺影随访 · 模型推理层
 
 这一层是团队自己的科研资产（V2 微调的 ResNet18 + 多切片 TTA + 温度校准），
-不属于 CodeArts 生成的部分——材料里写的也是「CodeArts 擅长生成结构，不该替人做决策」。
+不属于 CodeArts 生成的部分，材料里写的也是「CodeArts 擅长生成结构，不该替人做决策」。
 
 被 api/main.py 调用，三件事：
     1. load_net()           加载 ckpt_v2/*.pt
@@ -31,7 +31,7 @@ ZCS_TTA = (6, 8, 10)                     # 部署 TTA：3 个相邻切片各算�
 TTA_FLIP = False                         # 不加左右翻转（消融显示翻转略降，见 v2_tta.json）
 T_DEFAULT = 1.5                          # 温度缩放参数（跨折拟合，均值≈1.50）
 
-# 决策层（阈值 / 分档 / 报告话术）放在 decide.py——那个文件零依赖，服务端直接用。
+# 决策层（阈值 / 分档 / 报告话术）放在 decide.py，那个文件零依赖，服务端直接用。
 # 这里 re-export，是为了离线脚本和评估代码还能 `from infer import triage`。
 try:                                     # 包内导入（uvicorn 从仓库根启动时走这条）
     from .decide import THR, triage, reason_text, triage_cn  # noqa: F401

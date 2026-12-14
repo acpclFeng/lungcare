@@ -79,7 +79,7 @@ def validate_engine_version(version):
 
 
 def validate_capacity(capacity):
-    """容量 GB：>0 且 <=1024；允许 0.125 这类小数（真正可售性由 ListFlavors 决定）。"""
+    """容量 GB：>0 且 <=1024；允许 0.125 这类小数（实际可售性由 ListFlavors 决定）。"""
     if capacity is None:
         return None
     try:

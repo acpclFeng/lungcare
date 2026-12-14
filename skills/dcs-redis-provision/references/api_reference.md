@@ -8,7 +8,7 @@
 | region | 形如 `cn-east-3`（`^[a-z]{2}(-[a-z]+)+-\d+$`） |
 | engine | 仅 `Redis` / `Memcached`（默认 Redis） |
 | engine_version | 形如 `5.0` / `6.0` / `4.0` |
-| capacity_gb | >0 且 <=1024；允许小数（如 0.125）；真正可售性由 `ListFlavors` 决定 |
+| capacity_gb | >0 且 <=1024；允许小数（如 0.125）；实际可售性由 `ListFlavors` 决定 |
 | instance_type | single / ha / cluster / proxy（`master_standby` 视同 ha；默认 single） |
 | password | 8~64 位；含大写/小写/数字/特殊字符中至少 3 类 |
 | client_cidr | 合法 CIDR；禁止 `0.0.0.0/0`、`::/0`、前缀长度 0 |

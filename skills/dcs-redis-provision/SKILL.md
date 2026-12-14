@@ -1,6 +1,6 @@
 ---
 name: dcs-redis-provision
-description: 在指定 region（默认华东-上海一 cn-east-3）按需开通（或复用）一台最小规格的华为云 DCS Redis 实例，并输出内网连接信息。容量不写死——先查可售规格接口取当前 region 最小可用单机规格；固定按需 postPaid、单机、最小规格；密码运行时输入、不落盘、不进日志；安全组禁止 0.0.0.0/0，只放行 ECS 内网段访问 6379；先查后建幂等、有界轮询 RUNNING。当用户需要：开通/创建华为云 DCS Redis 实例、开通分布式缓存 Redis、为应用准备内网 Redis、输出 redis:// 内网连接串、或在演示/答辩中证明使用了华为云托管 Redis 时使用本技能。触发关键词：华为云 DCS、DCS Redis、分布式缓存、开通 Redis、创建 Redis 实例、Redis 内网连接、redis://、按需计费 Redis。
+description: 在指定 region（默认华东-上海一 cn-east-3）按需开通（或复用）一台最小规格的华为云 DCS Redis 实例，并输出内网连接信息。容量不写死，先查可售规格接口取当前 region 最小可用单机规格；固定按需 postPaid、单机、最小规格；密码运行时输入、不落盘、不进日志；安全组禁止 0.0.0.0/0，只放行 ECS 内网段访问 6379；先查后建幂等、有界轮询 RUNNING。当用户需要：开通/创建华为云 DCS Redis 实例、开通分布式缓存 Redis、为应用准备内网 Redis、输出 redis:// 内网连接串、或在演示/答辩中证明使用了华为云托管 Redis 时使用本技能。触发关键词：华为云 DCS、DCS Redis、分布式缓存、开通 Redis、创建 Redis 实例、Redis 内网连接、redis://、按需计费 Redis。
 metadata:
   id: 4d8b3c44-14c1-4fcb-b664-ab1fdb2ad1a1
   version: 1.0.0

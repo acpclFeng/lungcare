@@ -4,7 +4,7 @@
     python tools/preflight.py             # 只查文件/文档/仓库
     python tools/preflight.py --url http://115.175.72.194:8098  # 顺带查线上健康状态
 
-设计原则：只报事实，不替你交差—— FAIL 项的修复方法写在输出里。
+设计原则：只报事实，不替你交差， FAIL 项的修复方法写在输出里。
 """
 
 from __future__ import annotations

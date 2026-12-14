@@ -88,7 +88,7 @@ TOKEN=$(curl -s -X POST localhost:8098/api/login \
  "avg_p_cal": 0.9406}
 ```
 
-统计口径是**已落库的随访记录**，不是演示病例数——刚部署时只有你点过的那些。
+统计口径是**已落库的随访记录**，不是演示病例数，刚部署时只有你点过的那些。
 
 ## 7. 纵向随访（VDT）
 
@@ -104,7 +104,7 @@ TOKEN=$(curl -s -X POST localhost:8098/api/login \
 ```
 
 `state` 六态：`new | growing | indeterminate | stable | shrinking | lost`。
-`indeterminate`（生长待定）指 VDT 落在 400~600 天灰区——既不能报稳定也不能报生长。
+`indeterminate`（生长待定）指 VDT 落在 400~600 天灰区，既不能报稳定也不能报生长。
 
 ## 8. 补录径线
 

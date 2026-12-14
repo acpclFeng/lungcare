@@ -48,7 +48,7 @@ def test_interval_crossing_low_threshold_still_reviews():
 
 
 def test_recheck_never_returns_a_visit_interval():
-    """拒识分支永远不能给出随访间隔——这是安全底线。"""
+    """拒识分支永远不能给出随访间隔，这是安全底线。"""
     for lo, hi in [(0.0, 1.0), (0.64, 0.99), (0.0, 0.66)]:
         months, _ = triage(0.7, lo, hi)
         assert months is None

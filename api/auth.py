@@ -1,7 +1,7 @@
 """最小可用的 RBAC + JWT（只用标准库，不引第三方依赖）。
 
 为什么自己写而不是上 pyjwt：这个项目的卖点是「决策层可被单独审查」，
-鉴权同理——HS256 就三行数学（base64url + HMAC-SHA256），引一个包反而让人
+鉴权同理，HS256 就三行数学（base64url + HMAC-SHA256），引一个包反而让人
 没法一眼看完。真上生产该换 RS256 + 密钥轮转，这里先把角色边界立起来。
 
 开关：`AUTH_ENABLED=1` 才生效。默认关闭，因为竞赛演示要一键跑起来；
@@ -79,14 +79,24 @@ def decode_token(token: str) -> dict:
         head, body, sig = token.split(".")
     except ValueError:
         raise TokenError("格式错误") from None
-    expect = _b64e(hmac.new(_secret(), f"{head}.{body}".encode("ascii"), hashlib.sha256).digest())
+    try:
+        expect = _b64e(hmac.new(_secret(), f"{head}.{body}".encode("ascii"), hashlib.sha256).digest())
+    except UnicodeEncodeError:
+        raise TokenError("格式错误") from None
     if not hmac.compare_digest(expect, sig):
         raise TokenError("签名不符")
     try:
+        header = json.loads(_b64d(head))
         payload = json.loads(_b64d(body))
     except Exception:
         raise TokenError("载荷损坏") from None
-    if int(payload.get("exp", 0)) < int(time.time()):
+    if not isinstance(header, dict) or header.get("alg") != "HS256":
+        raise TokenError("不支持的签名算法")
+    try:
+        exp = int(payload.get("exp", 0))
+    except (TypeError, ValueError):
+        raise TokenError("载荷损坏") from None
+    if exp < int(time.time()):
         raise TokenError("已过期")
     return payload
 

@@ -14,7 +14,7 @@
 
 为什么把预处理也塞进图里（而不是留在服务端）：
 
-1. 服务端只要能跑 onnxruntime 就行，**不需要 torch**——镜像从 ~1.2 GB 降到 ~150 MB，
+1. 服务端只要能跑 onnxruntime 就行，**不需要 torch**，镜像从 ~1.2 GB 降到 ~150 MB，
    ECS 上也不必装 200 MB 的 CPU 版 torch。
 2. 18 个视图的裁剪/上采样/归一化顺序，只要有一处写错，结果就静默偏移。
    放进计算图后，"服务端实现"和"评估时的实现"物理上就是同一份代码，不可能漂移。
@@ -29,6 +29,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import sys
 from pathlib import Path
 
@@ -45,11 +46,11 @@ from infer import T_DEFAULT, VIEWS, ZCS_TTA, load_net, predict_patient  # noqa: 
 
 N_VIEWS = len(ZCS_TTA) * 2 * len(VIEWS)          # 3 切片 x 2 时点 x 3 视场 = 18
 OUT_RES = 224
-CKPT_DIR = Path(r"D:\虚拟C盘\sandbox\人工智能肺病项目\lmsignatures_repro\ckpt_v2")
+CKPT_DIR = Path(os.getenv("CKPT_DIR", str(HERE.parent / "ckpt_v2")))
 
 
 class End2End(nn.Module):
-    """(B,2,16,64,64) in [0,1] -> (B,1) 平均 logit，预处理与 TTA 全在图内。"""
+    """(B,2,16,64,64) in [0,1] -> (B,18) 每个视图一个 logit，预处理与 TTA 全在图内。"""
 
     def __init__(self, net: nn.Module):
         super().__init__()

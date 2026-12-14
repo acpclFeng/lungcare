@@ -21,7 +21,7 @@ import time
 
 from dcs_common import DEFAULT_PORT, backoff_delays
 
-# available_zones 里混有内部资源 ID（32 位 hex），真正可用区形如 cn-east-3a
+# available_zones 里混有内部资源 ID（32 位 hex），实际可用区形如 cn-east-3a
 _AZ_CODE_RE = re.compile(r"^[a-z][a-z0-9-]*-\d+[a-z]$")
 
 try:  # 允许在未安装 SDK 的环境（纯逻辑单测）下 import 本模块
