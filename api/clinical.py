@@ -106,9 +106,39 @@ def sort_records(records: list[dict]) -> list[dict]:
     return sorted(records, key=lambda r: parse_date(r["exam_date"]))
 
 
+def collapse_same_day(records: list[dict]) -> list[dict]:
+    """同一天有多个医生读数时合并成一条（取均值并记录 n_readers）。
+
+    同一次检查出现两个读数（双阅片 / 复核）很常见。如果直接拿「最后一条」算 VDT，
+    等于让系统静默地选了某一位医生——这在随访里是不可接受的口径漂移。这里显式合并：
+    直径取算术均值，保留读者名单，界面上就能说清「这个 VDT 是两个人读数的平均」。
+    """
+    if not records:
+        return []
+    grouped: dict[str, list[dict]] = {}
+    for r in sort_records(records):
+        grouped.setdefault(str(r["exam_date"]), []).append(r)
+
+    merged: list[dict] = []
+    for day in sorted(grouped, key=parse_date):
+        group = grouped[day]
+        if len(group) == 1:
+            merged.append(dict(group[0]))
+            continue
+        ds = [float(g["diameter_mm"]) for g in group]
+        readers = [str(g["reader"]) for g in group if g.get("reader")]
+        row = dict(group[-1])
+        row["diameter_mm"] = round(sum(ds) / len(ds), 2)
+        row["n_readers"] = len(group)
+        row["readers"] = readers
+        row["source"] = "merged"
+        merged.append(row)
+    return merged
+
+
 def latest_pair(records: list[dict]) -> tuple[dict, dict] | None:
     """取最近两次检查，用于算 VDT。不足两条返回 None。"""
-    recs = sort_records(records)
+    recs = collapse_same_day(records)
     if len(recs) < 2:
         return None
     return recs[-2], recs[-1]

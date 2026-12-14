@@ -1,4 +1,4 @@
-# 肺影随访 · 面向基层的肺结节纵向随访智能决策助手
+﻿# 肺影随访 · 面向基层的肺结节纵向随访智能决策助手
 
 > 第十一届华为 ICT 大赛中国创新赛 · 赛题 1「基于华为云产品打造 AI 创新应用」
 > 杭州电子科技大学 · EWBOOM 队
@@ -164,7 +164,7 @@ deploy/install.sh     ECS 一键部署
 deploy/lungcare.service  systemd 单元
 data/cases/           5 个演示病例（npz + manifest）
 tools/                病例挑选、指标复算等脚本
-tests/                55 项自动化测试（决策层 / 随访层 / HTTP 接口 / CSV / 审计）
+tests/                58 项自动化测试（决策层 / 随访层 / HTTP 接口 / CSV / 审计）
 ```
 
 ### 三层分离是刻意的
@@ -191,7 +191,7 @@ tests/                55 项自动化测试（决策层 / 随访层 / HTTP 接�
 ```bash
 python tools/pick_cases.py        # 重新挑 5 个演示病例（会打印每例的 p / 区间 / 分层）
 python tools/repick_case3.py      # 按 ROI 质量重挑中间地带那个病例
-python -m pytest -q               # 55 项单测，约 1 秒
+python -m pytest -q               # 58 项单测，约 1 秒
 ```
 
 ## 免责声明

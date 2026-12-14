@@ -159,3 +159,43 @@ def test_narrate_mentions_numbers():
 
 def test_narrate_without_records():
     assert "尚无" in narrate(summarize([], today=date(2026, 1, 1)))
+
+
+# ── 多读者一致性 ────────────────────────────────────────────────────────────
+def test_same_day_two_readers_are_averaged():
+    from api.clinical import collapse_same_day
+
+    recs = [
+        {"exam_date": "2026-01-01", "diameter_mm": 10.0, "reader": "甲"},
+        {"exam_date": "2026-01-01", "diameter_mm": 14.0, "reader": "乙"},
+        {"exam_date": "2026-06-01", "diameter_mm": 16.0, "reader": "甲"},
+    ]
+    out = collapse_same_day(recs)
+    assert len(out) == 2
+    assert out[0]["diameter_mm"] == 12.0
+    assert out[0]["n_readers"] == 2
+    assert out[0]["readers"] == ["甲", "乙"]
+
+
+def test_same_day_merge_feeds_vdt():
+    """合并后的均值要真的进入 VDT，而不是被静默丢掉。"""
+    from api.clinical import summarize
+
+    recs = [
+        {"exam_date": "2025-01-01", "diameter_mm": 10.0, "reader": "甲"},
+        {"exam_date": "2026-01-01", "diameter_mm": 12.0, "reader": "甲"},
+        {"exam_date": "2026-01-01", "diameter_mm": 13.6, "reader": "乙"},
+    ]
+    s = summarize(recs, plan_months=12, today=date(2026, 1, 2))
+    assert s["d1"] == 12.8          # (12.0 + 13.6) / 2
+    assert s["d0"] == 10.0
+    assert s["vdt_days"] is not None
+
+
+def test_single_record_same_day_unaffected():
+    from api.clinical import collapse_same_day
+
+    recs = [{"exam_date": "2026-01-01", "diameter_mm": 9.5, "reader": "甲"}]
+    out = collapse_same_day(recs)
+    assert out[0]["diameter_mm"] == 9.5
+    assert "n_readers" not in out[0]
