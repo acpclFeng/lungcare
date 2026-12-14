@@ -233,7 +233,13 @@ tests/                74 项自动化测试（决策层 / 随访层 / HTTP 接�
 ```bash
 python tools/pick_cases.py        # 重新挑 5 个演示病例（会打印每例的 p / 区间 / 分层）
 python tools/repick_case3.py      # 按 ROI 质量重挑中间地带那个病例
-python -m pytest -q               # 70 项单测，约 1 秒
+python -m pytest -q               # 74 项单测，约 2 秒
+```
+
+投稿前自检（字数上限 / 占位符 / 关键文件 / git 状态 / 线上健康）：
+
+```bash
+python tools/preflight.py --url http://<你的 ECS 公网 IP>:8098
 ```
 
 ## 免责声明
