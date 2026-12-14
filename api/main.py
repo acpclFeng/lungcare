@@ -564,6 +564,7 @@ def _report_payload(visit: dict) -> dict:
         "ci_high": round(float(visit["hi"]), 2),
         "tier": triage_cn(visit["tier"]),
         "interval_months": visit.get("interval_months"),
+        "n_views": 18,  # 18 视图 TTA，允许报告里提到这个数
         "raw_reason": visit.get("reason") or "",
     }
 
