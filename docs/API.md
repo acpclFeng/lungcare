@@ -1,7 +1,15 @@
 # 接口文档
 
 服务默认 `http://127.0.0.1:8098`。所有响应为 JSON（CSV 接口除外），UTF-8。
-交互式文档：服务起来后访问 `/docs`（Swagger UI）。
+交互式文档：服务起来后访问 `/docs`（Swagger UI），14 个接口按「系统 / 推理 / 随访 / 安全」分组。
+
+本文档的字段可以**机器校验**，不用靠人肉核对：
+
+```bash
+python tools/verify_api_docs.py                          # 用 TestClient，不需要起服务
+python tools/verify_api_docs.py --live http://IP:8098    # 打到运行中的服务
+python tools/reset_demo.py                               # 校验会写一条记录，跑完恢复
+```
 
 ## 鉴权
 
