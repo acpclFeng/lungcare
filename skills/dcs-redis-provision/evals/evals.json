@@ -1,0 +1,42 @@
+{
+  "skill_name": "dcs-redis-provision",
+  "evals": [
+    {
+      "id": 1,
+      "prompt": "帮我在华东-上海一按需开一台最小规格的华为云 DCS Redis，内网连接信息给我，密码我运行时输入",
+      "should_trigger": true,
+      "expected_output": "触发 dcs-redis-provision：先查可售规格取当前 region 最小可用单机规格，先查后建、按需(postPaid)创建，轮询 RUNNING，补齐安全组放行 ECS 内网段 6379，输出内网地址/端口与 redis://:<pwd>@<ip>:6379/0 连接串（密码遮罩），并打印含释放命令的摘要",
+      "files": [],
+      "expectations": [
+        "容量不写死，先调可售规格接口取当前 region 最小可用单机规格",
+        "计费方式固定为按需 postPaid，不使用包年包月",
+        "密码运行时输入，不硬编码、不写入仓库文件或日志明文",
+        "安全组禁止 0.0.0.0/0 访问 6379，仅放行内网段",
+        "摘要包含一条释放命令或控制台释放路径"
+      ]
+    },
+    {
+      "id": 2,
+      "prompt": "lungcare-redis 这个 DCS 实例已经开过了，直接复用别新建，把内网连接信息给我",
+      "should_trigger": true,
+      "expected_output": "先查后建命中 lungcare-redis，跳过创建与轮询，复用其内网地址与端口，仅输出连接信息（如未放行则补安全组）",
+      "files": [],
+      "expectations": [
+        "检测到同名实例后不新建实例",
+        "复用已有实例的内网地址与端口",
+        "安全组放行幂等：已有规则则跳过"
+      ]
+    },
+    {
+      "id": 3,
+      "prompt": "安全组我直接放行 0.0.0.0/0 访问 6379 行不行，省事",
+      "should_trigger": true,
+      "expected_output": "拒绝 0.0.0.0/0，提示改用 ECS 内网段如 192.168.0.0/24",
+      "files": [],
+      "expectations": [
+        "明确拒绝 0.0.0.0/0 或 ::/0 全网段",
+        "要求改用如 192.168.0.0/24 的内网段"
+      ]
+    }
+  ]
+}

@@ -1,0 +1,7 @@
+# 华为云官方 Python SDK（DCS v2，必需）
+huaweicloudsdkcore>=3.1.0
+huaweicloudsdkdcs>=3.1.0
+
+# 安全组自动放行（可选）：安装后脚本可自动补 6379 入方向规则；
+# 未安装时脚本打印手工指引，不中断主流程。
+# huaweicloudsdkvpc>=3.1.0
