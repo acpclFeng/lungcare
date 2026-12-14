@@ -9,7 +9,7 @@ from PIL import Image
 ROOT = Path(__file__).resolve().parents[2]
 DOCX = ROOT / "交付" / "【赛题1-模板1】初赛-杭州电子科技大学-EWBOOM-林祺铭.docx"
 PNG = ROOT / "交付" / "架构图_华为云.png"
-WIDTH_CM = 15.2
+WIDTH_CM = 13.8  # 留出页内空间，避免图被挤到下一页造成半页空白
 
 
 def main():
