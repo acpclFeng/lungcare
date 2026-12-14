@@ -17,6 +17,7 @@ RUN pip install --no-cache-dir -r requirements.txt
 COPY api ./api
 COPY web ./web
 COPY model ./model
+COPY data/cases ./data/cases
 
 # sqlite 数据目录（可通过 DATABASE_URL 外挂到其它位置）
 RUN mkdir -p data
