@@ -42,7 +42,7 @@ ECS · FastAPI 推理服务 ── 18 视图 TTA 前向 ──► 校准概率 +
       │                                          ▼
       │                                    三档分流 / 拒识
       ├─► RDS for MySQL   随访档案、报告版本、审计日志（已接入）
-      ├─► Redis           推理结果缓存（预留接入点，当前为进程内缓存）
+      ├─► Redis (DCS)     推理/报告缓存（REDIS_URL，未配置则透明退化直算）
       └─► OBS             原始 ROI、报告 PDF（预留接入点，当前存本地磁盘）
                      │
                      ▼
@@ -164,7 +164,7 @@ powershell -ExecutionPolicy Bypass -File deploy\deploy_with_timing.ps1 -Server 1
 | `DATABASE_URL` | 空（sqlite `data/app.db`） | 填 `mysql://user:pass@host:3306/db` 即切到华为云 RDS |
 | `LLM_PROVIDER` | `none` | `none` 用模板；`pangu` / `openai` 调 OpenAI 兼容接口 |
 | `LLM_BASE_URL` / `LLM_API_KEY` / `LLM_MODEL` | 空 | 盘古（ModelArts Studio）的接入点与密钥 |
-| `REDIS_URL` | 空 | 留空则用进程内缓存 |
+| `REDIS_URL` | 空 | `redis://:密码@192.168.0.28:6379/0`；留空则不用缓存（功能不受影响） |
 | `OBS_BUCKET` / `OBS_ENDPOINT` / `OBS_AK` / `OBS_SK` | 空 | 留空则写本地磁盘 |
 
 完整样例见 [`.env.example`](.env.example)。
@@ -197,7 +197,7 @@ curl -s -X POST localhost:8098/api/predict_case \
 
 | 方法 | 路径 | 说明 |
 |---|---|---|
-| GET | `/api/healthz` | 健康检查，返回模型与报告来源 |
+| GET | `/api/healthz` | 健康检查，返回模型、报告来源与缓存描述 |
 | GET | `/api/cases` | 5 个演示病例（覆盖五种结局） |
 | POST | `/api/predict_case` | 按病例名推理，返回 `p_cal / lo / hi / tier / interval_months` |
 | POST | `/api/predict` | 上传 T0 / T1 两张图推理 |
@@ -211,7 +211,8 @@ curl -s -X POST localhost:8098/api/predict_case \
 | GET | `/api/cohort` | 队列看板：全队列的六态、VDT、计划复查日、逾期天数与分类计数 |
 | POST | `/api/cohort/import` | CSV 批量导入外部队列（`data` 字段，逐行校验，坏行单列返回） |
 | GET | `/api/cohort/template` | CSV 导入口径模板（带 BOM，Excel 可直接打开） |
-| POST | `/api/cases/import` | 上传 `.npz` 病例（T0/T1 两段影像 + 元信息）直接入库 |
+| POST | `/api/cases/import` | 上传 `.npz` 病例（`overwrite=true` 可覆盖同名导入病例） |
+| DELETE | `/api/cases/{case}` | 删除已导入病例（内置演示病例不可删） |
 | GET | `/api/case/{case_id}/slice` | 某时点某一层 ROI 切片 PNG（前端 T0/T1 对照） |
 | POST | `/api/login` | 登录换 JWT（`AUTH_ENABLED=1` 时启用） |
 | GET | `/api/me` | 当前身份与角色 |
@@ -249,7 +250,7 @@ tests/                74 项自动化测试（决策层 / 随访层 / HTTP 接�
 | 码道 CodeArts 代码智能体 | 生成服务层骨架、Dockerfile、修 ONNX 维度/PDF 排版/跨域三类故障 | 已使用 |
 | ECS | 用户态服务部署 | 见 `deploy/` |
 | RDS for MySQL | 随访档案与报告版本 | 代码支持，填 `DATABASE_URL` 即切换 |
-| Redis | 推理结果缓存 | 待接入（占位） |
+| Redis (DCS) | 推理/报告缓存 | 已接入（REDIS_URL，失败自动降级） |
 | OBS | 影像与报告制品 | 待接入（占位） |
 | 盘古大模型（MaaS） | 报告草稿生成 | 代码支持，填 `LLM_*` 即启用；未配置时自动降级模板 |
 

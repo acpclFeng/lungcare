@@ -237,6 +237,9 @@
       <div class="card">
         <h3>演示病例<a href="#" class="mini" id="lnkCohort">队列看板</a><a href="#" class="mini" id="lnkImportCase">导入病例</a></h3>
         <input type="file" id="caseFile" accept=".npz" hidden />
+        <label style="display:block;padding:0 16px 4px;font-size:12px;color:var(--sub)">
+          <input type="checkbox" id="importOverwrite" /> 覆盖已有导入病例
+        </label>
         <div class="pad" style="padding:0 16px 2px">
           <input id="caseSearch" placeholder="搜患者编号 / 风险（如 NLST-105742、高危）"
                  style="width:100%;box-sizing:border-box;padding:7px 10px;border:1px solid var(--line);
@@ -528,6 +531,7 @@
       const fd = new FormData();
       fd.append("file", f);
       fd.append("patient_id", f.name.replace(/\\.npz$/i, ""));
+      fd.append("overwrite", $("importOverwrite").checked ? "true" : "false");
       const r = await api("/api/cases/import", { method: "POST", body: fd });
       const d = await r.json();
       if (!r.ok) { msg.textContent = "导入失败：" + (d.detail || r.status); return; }
@@ -666,6 +670,19 @@
       <div class="kv">两次扫描间隔 <b>${c.interval_days ?? "—"}</b>${c.interval_days ? " 天" : ""}</div>
       <div class="kv">影像 <b>${c.n_screens ?? 2}</b> 次扫描 · 模型 <b>lung.onnx / fold0</b></div>`;
     paintSlices(c.case, Number($("zrange").value));
+    const msg = $("caseMsg");
+    if (c.source === "upload") {
+      msg.innerHTML = `已导入病例 ${c.patient_id || c.case} · <a href="#" id="lnkDelCase">删除此病例</a>`;
+      $("lnkDelCase").onclick = async (e) => {
+        e.preventDefault();
+        if (!confirm(`确定删除导入病例 ${c.case}？（含随访记录，内置演示病例不受影响）`)) return;
+        const r = await api("/api/cases/" + encodeURIComponent(c.case), { method: "DELETE" });
+        if (!r.ok) { const d = await r.json(); msg.textContent = "删除失败：" + (d.detail || r.status); return; }
+        await loadCases();
+      };
+    } else if (msg.querySelector("#lnkDelCase")) {
+      msg.textContent = "";
+    }
 
     const r = await api("/api/predict_case", {
       method: "POST", headers: { "Content-Type": "application/json" },

@@ -177,3 +177,37 @@ def test_mysql_row_supports_int_and_name_access():
     row = main._Row({"count": 5, "name": "x"})
     assert row[0] == 5 and row["count"] == 5
     assert row[1] == "x" and row["name"] == "x"
+
+
+def test_healthz_reports_cache(client):
+    d = client.get("/api/healthz").json()
+    assert "cache" in d
+
+
+def test_case_import_overwrite_and_delete(client):
+    npz = (main.CASES_DIR / f"{CASE}.npz").read_bytes()
+    files = {"file": ("t.npz", npz, "application/octet-stream")}
+    data = {"patient_id": "TESTUPLOAD", "age": "60", "sex": "男", "lesion_mm": "10"}
+    r = client.post("/api/cases/import", files=files, data=data)
+    assert r.status_code == 200, r.text
+    case = r.json()["case"]
+    try:
+        r2 = client.post("/api/cases/import", files=files, data=data)
+        assert r2.status_code == 409
+        r3 = client.post("/api/cases/import", files=files,
+                         data={**data, "overwrite": "true"})
+        assert r3.status_code == 200, r3.text
+        assert r3.json()["overwritten"] is True
+        assert client.delete(f"/api/cases/{CASE}").status_code == 403
+        r4 = client.delete(f"/api/cases/{case}")
+        assert r4.status_code == 200
+        ids = {c["case"] for c in client.get("/api/cases").json()["cases"]}
+        assert case not in ids
+    finally:
+        nf = main.CASES_DIR / f"{case}.npz"
+        if nf.exists():
+            nf.unlink()
+        items = [it for it in main._all_cases() if it.get("case") != case]
+        mf = main.CASES_DIR / "manifest.json"
+        mf.write_text(__import__("json").dumps(items, ensure_ascii=False, indent=2),
+                      encoding="utf-8")

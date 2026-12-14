@@ -31,7 +31,7 @@ from fastapi.responses import FileResponse, Response
 from pydantic import BaseModel
 
 # 服务端唯一允许依赖的决策逻辑（纯标准库）——注意：这里绝不 import api.infer
-from api import auth, clinical, llm
+from api import auth, cache, clinical, llm
 from api.decide import THR, reason_text, triage, triage_cn
 
 # --------------------------------------------------------------------------- #
@@ -629,11 +629,26 @@ def render_report(visit: dict) -> tuple[str, str]:
 
     大模型任何一步出问题（未配置 / 超时 / 鉴权失败 / 编造了新数字）都退回模板，
     绝不把一次失败的生成结果当作报告交给医生。
-    """
-    if not llm.enabled():
-        return render_report_template(visit), "template"
 
+    同一份结构化结论只会生成同一份草稿：配置了 REDIS_URL 时结果写入 Redis(DCS)
+    缓存（7 天），重复调用不再重复计费/等待；Redis 不可用则透明退化为直算。
+    """
     payload = _report_payload(visit)
+    cache_key = "lungcare:report:v1:" + hashlib.sha256(
+        json.dumps(
+            {"payload": payload, "llm": llm.describe(),
+             "prompt": REPORT_SYSTEM_PROMPT, "temp": 0.2},
+            ensure_ascii=False, sort_keys=True).encode("utf-8")
+    ).hexdigest()
+    hit = cache.get_json(cache_key)
+    if isinstance(hit, dict) and isinstance(hit.get("text"), str) and hit["text"]:
+        return hit["text"], hit.get("source", "template")
+
+    if not llm.enabled():
+        text, source = render_report_template(visit), "template"
+        cache.set_json(cache_key, {"text": text, "source": source})
+        return text, source
+
     user_msg = (
         "以下是模型输出的结构化结论（JSON），请据此改写报告：\n"
         + json.dumps(payload, ensure_ascii=False, indent=2)
@@ -661,7 +676,10 @@ def render_report(visit: dict) -> tuple[str, str]:
         print("[report] 盘古输出缺三段结构，已丢弃并降级模板")
         return render_report_template(visit), "template"
 
-    return text + "\n\n" + DISCLAIMER, f"pangu:{llm.describe()}"
+    full = text + "\n\n" + DISCLAIMER
+    source = f"pangu:{llm.describe()}"
+    cache.set_json(cache_key, {"text": full, "source": source})
+    return full, source
 
 
 # --------------------------------------------------------------------------- #
@@ -700,7 +718,8 @@ def index():
 @app.get("/api/healthz", summary="健康检查：当前推理后端与报告来源", tags=["系统"])
 def healthz():
     model = "lung.onnx" if (INFER_BACKEND == "onnx" and MODEL_PATH.exists()) else "none"
-    return {"ok": True, "backend": INFER_BACKEND, "model": model, "report": llm.describe()}
+    return {"ok": True, "backend": INFER_BACKEND, "model": model,
+            "report": llm.describe(), "cache": cache.describe()}
 
 
 @app.post("/api/predict", summary="上传两张 ROI 图片推理", tags=["推理"])
@@ -805,6 +824,7 @@ async def api_case_import(file: UploadFile = File(...),
                           age: str = Form(""),
                           sex: str = Form(""),
                           lesion_mm: float = Form(0.0),
+                          overwrite: bool = Form(False),
                           user: dict = Depends(current_user)):
     """从一份 .npz 导入真实 ROI 病例，立刻跑一遍模型并把结果写进 manifest。
 
@@ -834,8 +854,14 @@ async def api_case_import(file: UploadFile = File(...),
     case_id = "u_" + "".join(ch for ch in pid if ch.isalnum() or ch in "-_").lower()[:40]
     mf = CASES_DIR / "manifest.json"
     items = _all_cases()
-    if any(it.get("case") == case_id for it in items):
-        raise HTTPException(status_code=409, detail=f"病例 {case_id!r} 已存在，换个 patient_id")
+    existing = next((it for it in items if it.get("case") == case_id), None)
+    if existing is not None:
+        if existing.get("source") != "upload":
+            raise HTTPException(status_code=409,
+                                detail=f"病例 {case_id!r} 是内置演示病例，不能覆盖；换个 patient_id")
+        if not overwrite:
+            raise HTTPException(status_code=409,
+                                detail=f"病例 {case_id!r} 已存在；勾选「覆盖同编号」或换个 patient_id")
     try:
         if INFER_BACKEND == "stub":
             p_cal, lo, hi, p_views = _stub_predict(
@@ -861,15 +887,22 @@ async def api_case_import(file: UploadFile = File(...),
         "n_screens": 1, "source": "upload",
     }
     np.savez_compressed(CASES_DIR / f"{case_id}.npz", roi=roi)
-    items.append(meta)
+    if existing is not None:
+        # 覆盖：保留原条目位置，替换为新的元信息；清掉旧径线，避免同一病例两份随访记录
+        items[items.index(existing)] = meta
+        with get_conn() as c:
+            c.execute("DELETE FROM nodule_followups WHERE case_id = ?", (case_id,))
+    else:
+        items.append(meta)
     mf.write_text(json.dumps(items, ensure_ascii=False, indent=2), encoding="utf-8")
     add_followup(case_id, datetime.now(timezone.utc).strftime("%Y-%m-%d"),
                  float(lesion_mm) or 5.0, "导入", source="import")
-    audit("import_case", pid, f"tier={tier} p_cal={p_cal:.3f} 病例={case_id}")
+    audit("import_case", pid,
+          f"{'覆盖' if existing is not None else '导入'} tier={tier} p_cal={p_cal:.3f} 病例={case_id}")
     return {"case": case_id, "patient_id": pid, "p_cal": p_cal, "lo": lo,
             "hi": hi, "tier": tier, "interval_months": months,
             "reason": meta["reason"], "p_views": p_views, "model": model_name,
-            "meta": meta}
+            "meta": meta, "overwritten": existing is not None}
 
 
 @app.post("/api/predict_case", summary="按病例名推理（输入真数据，非截图）", tags=["推理"])
@@ -888,20 +921,36 @@ def api_predict_case(req: CaseRequest, user: dict = Depends(current_user)):
     pid = (req.patient_id or meta.get("patient_id") or f"NLST-{meta['pid']}").strip()
     roi = np.load(npz_path)["roi"].astype(np.float32)          # (2,16,64,64)
 
-    try:
-        if INFER_BACKEND == "stub":
-            p_cal, lo, hi, p_views = _stub_predict(
-                req.case.encode("utf-8"), b"\x1fcase", pid)
-            model_name, demo = "none", True
-        else:
-            if not MODEL_PATH.exists():
-                raise ModelUnavailable(
-                    f"未找到模型文件 {MODEL_PATH.name}，"
-                    f"请导出 model/lung.onnx，或设置 INFER_BACKEND=stub。")
-            p_cal, lo, hi, p_views = _onnx_predict(roi[0], roi[1])
-            model_name, demo = "lung.onnx", False
-    except ModelUnavailable as exc:
-        raise HTTPException(status_code=503, detail=str(exc))
+    # 同一个输入张量+同一个模型文件 → 结果确定，可缓存到 Redis(DCS)；未配 REDIS_URL 则直算
+    model_key = (
+        f"{MODEL_PATH.name}:{MODEL_PATH.stat().st_size}:{MODEL_PATH.stat().st_mtime_ns}"
+        if MODEL_PATH.exists() else "none"
+    )
+    cache_key = "lungcare:pred:v1:" + hashlib.sha256(
+        f"{INFER_BACKEND}|{model_key}|".encode() + roi.tobytes()
+    ).hexdigest()
+    cached = cache.get_json(cache_key)
+    if (isinstance(cached, dict) and "p_cal" in cached and "p_views" in cached):
+        p_cal, lo, hi, p_views = cached["p_cal"], cached["lo"], cached["hi"], cached["p_views"]
+        model_name, demo = cached.get("model", "lung.onnx"), bool(cached.get("demo", False))
+    else:
+        try:
+            if INFER_BACKEND == "stub":
+                p_cal, lo, hi, p_views = _stub_predict(
+                    req.case.encode("utf-8"), b"\x1fcase", pid)
+                model_name, demo = "none", True
+            else:
+                if not MODEL_PATH.exists():
+                    raise ModelUnavailable(
+                        f"未找到模型文件 {MODEL_PATH.name}，"
+                        f"请导出 model/lung.onnx，或设置 INFER_BACKEND=stub。")
+                p_cal, lo, hi, p_views = _onnx_predict(roi[0], roi[1])
+                model_name, demo = "lung.onnx", False
+        except ModelUnavailable as exc:
+            raise HTTPException(status_code=503, detail=str(exc))
+        cache.set_json(cache_key, {"p_cal": p_cal, "lo": lo, "hi": hi,
+                                   "p_views": p_views, "model": model_name,
+                                   "demo": demo})
 
     months, tier = triage(p_cal, lo, hi)
     reason = reason_text(tier, p_cal, lo, hi)
@@ -923,6 +972,36 @@ def api_predict_case(req: CaseRequest, user: dict = Depends(current_user)):
         # 只给答辩/自查用：真实标签，前端不要展示（否则现场演示就成了开卷考试）
         "_label": meta.get("label"),
     }
+
+
+@app.delete("/api/cases/{case}", summary="删除已导入的病例（内置演示病例不可删）", tags=["系统"])
+def api_case_delete(case: str, user: dict = Depends(current_user)):
+    """删除通过 /api/cases/import 导入的病例：npz 文件、manifest 条目与关联记录。
+
+    内置的 5 个演示病例（source != "upload"）永远不可删，避免演示现场被一键清空。
+    仅删除本病例自己的径线与该患者的随访/报告；审计日志保留（审计只追加不删除）。
+    """
+    mf = CASES_DIR / "manifest.json"
+    items = _all_cases()
+    hit = next((it for it in items if it.get("case") == case), None)
+    if hit is None:
+        raise HTTPException(status_code=404, detail=f"病例 {case!r} 不存在")
+    if hit.get("source") != "upload":
+        raise HTTPException(status_code=403, detail="内置演示病例不可删除")
+    pid = hit.get("patient_id") or hit.get("pid") or case
+    items.remove(hit)
+    mf.write_text(json.dumps(items, ensure_ascii=False, indent=2), encoding="utf-8")
+    npz_path = CASES_DIR / f"{case}.npz"
+    if npz_path.exists():
+        npz_path.unlink()
+    ensure_import_table()
+    with get_conn() as c:
+        c.execute("DELETE FROM nodule_followups WHERE case_id = ?", (case,))
+        c.execute("DELETE FROM visits WHERE patient_id = ?", (pid,))
+        c.execute("DELETE FROM reports WHERE patient_id = ?", (pid,))
+        c.execute("DELETE FROM imported_cases WHERE case_id = ?", (case,))
+    audit("delete_case", pid, f"病例={case}")
+    return {"deleted": case, "patient_id": pid}
 
 
 @app.post("/api/report", summary="生成三段式报告草稿（版本自增）", tags=["推理"])

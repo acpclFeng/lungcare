@@ -32,7 +32,7 @@ TOKEN=$(curl -s -X POST localhost:8098/api/login \
 
 ## 1. 健康检查
 
-`GET /api/healthz`
+`GET /api/healthz（含 cache 字段，标明 Redis 缓存是否配置）`
 
 ```json
 {"ok": true, "backend": "onnx", "model": "lung.onnx", "report": "template"}
