@@ -632,7 +632,7 @@ class ReportRequest(BaseModel):
     patient_id: str
 
 
-@app.get("/", include_in_schema=False)
+@app.get("/", include_in_schema=False, summary="Demo 页面")
 def index():
     """返回前端占位页 web/index.html。"""
     if not WEB_INDEX.exists():
@@ -640,13 +640,13 @@ def index():
     return FileResponse(str(WEB_INDEX))
 
 
-@app.get("/api/healthz")
+@app.get("/api/healthz", summary="健康检查：当前推理后端与报告来源", tags=["系统"])
 def healthz():
     model = "lung.onnx" if (INFER_BACKEND == "onnx" and MODEL_PATH.exists()) else "none"
     return {"ok": True, "backend": INFER_BACKEND, "model": model, "report": llm.describe()}
 
 
-@app.post("/api/predict")
+@app.post("/api/predict", summary="上传两张 ROI 图片推理", tags=["推理"])
 async def api_predict(
     request: Request,
     file_t0: UploadFile = File(...),
@@ -700,7 +700,7 @@ class CaseRequest(BaseModel):
     patient_id: str | None = None  # 缺省沿用 manifest 里的 NLST 编号
 
 
-@app.get("/api/cases")
+@app.get("/api/cases", summary="演示病例清单（覆盖五种结局）", tags=["系统"])
 def api_cases():
     """演示病例清单。
 
@@ -717,7 +717,7 @@ def api_cases():
     return {"cases": items, "backend": INFER_BACKEND}
 
 
-@app.get("/api/case/{case}/slice")
+@app.get("/api/case/{case}/slice", summary="病例某一时点某一层的 ROI 切片（PNG）", tags=["系统"])
 def api_case_slice(case: str, t: int = 0, z: int = 8, scale: int = 4):
     """病例某一时点、某一层的 64×64 ROI，渲染成放大后的 PNG，供前端做 T0/T1 对照。
 
@@ -742,7 +742,7 @@ def api_case_slice(case: str, t: int = 0, z: int = 8, scale: int = 4):
                     headers={"Cache-Control": "public, max-age=3600"})
 
 
-@app.post("/api/predict_case")
+@app.post("/api/predict_case", summary="按病例名推理（输入真数据，非截图）", tags=["推理"])
 def api_predict_case(req: CaseRequest, user: dict = Depends(current_user)):
     """按病例名推理。走的是真数据（(2,16,64,64)），比上传截图那条路更接近真实场景。"""
     npz_path = CASES_DIR / f"{req.case}.npz"
@@ -795,7 +795,7 @@ def api_predict_case(req: CaseRequest, user: dict = Depends(current_user)):
     }
 
 
-@app.post("/api/report")
+@app.post("/api/report", summary="生成三段式报告草稿（版本自增）", tags=["推理"])
 def api_report(req: ReportRequest, user: dict = Depends(current_user)):
     """根据患者最近一条随访记录生成报告草稿并落库（version 按患者自增）。"""
     visit = latest_visit(req.patient_id)
@@ -808,13 +808,13 @@ def api_report(req: ReportRequest, user: dict = Depends(current_user)):
     return {"report_text": text, "version": version, "demo": visit["demo"], "source": source}
 
 
-@app.get("/api/followup/{patient_id}")
+@app.get("/api/followup/{patient_id}", summary="患者历次随访记录（倒序）", tags=["随访"])
 def api_followup(patient_id: str):
     """返回该患者历次随访记录（倒序）。"""
     return list_visits(patient_id)
 
 
-@app.get("/api/stats")
+@app.get("/api/stats", summary="各分层例数与平均风险值", tags=["随访"])
 def api_stats():
     """演示用统计：总例数、各分层例数、平均风险值。"""
     return compute_stats()
@@ -916,13 +916,13 @@ class FollowupRequest(BaseModel):
     reader: str = "医生"
 
 
-@app.get("/api/nodule/{case_id}")
+@app.get("/api/nodule/{case_id}", summary="纵向随访：VDT、六态状态、复查计划", tags=["随访"])
 def api_nodule(case_id: str):
     """该结节的历次径线 + VDT / 状态机判读结果。"""
     return nodule_view(case_id)
 
 
-@app.post("/api/nodule/{case_id}/followups")
+@app.post("/api/nodule/{case_id}/followups", summary="补录一次径线测量", tags=["随访"])
 def api_add_followup(case_id: str, req: FollowupRequest, user: dict = Depends(current_user)):
     """补录一次径线测量，随后返回最新的判读结果。"""
     try:
@@ -970,13 +970,13 @@ def _csv(rows: list) -> str:
     return "\n".join(",".join(_csv_escape(v) for v in row) for row in rows) + "\n"
 
 
-@app.get("/api/audit")
+@app.get("/api/audit", summary="审计日志（谁、何时、对哪个病例做了什么）", tags=["安全"])
 def api_audit(limit: int = 50, user: dict = Depends(current_user)):
     """最近的审计记录（谁、什么时候、对哪个病例做了什么）。"""
     return {"items": list_audit(limit)}
 
 
-@app.get("/api/nodules/export.csv")
+@app.get("/api/nodules/export.csv", summary="导出 CSV（summary 汇总 / records 逐次）", tags=["随访"])
 def api_export_csv(kind: str = "summary", user: dict = Depends(current_user)):
     """导出 CSV：kind=summary 出一行一个结节的汇总；kind=records 出逐次径线。"""
     cases = [it.get("case") for it in _all_cases() if it.get("case")]
@@ -1018,7 +1018,7 @@ class LoginRequest(BaseModel):
     password: str
 
 
-@app.post("/api/login")
+@app.post("/api/login", summary="登录换取 JWT", tags=["安全"])
 def api_login(req: LoginRequest):
     """换一张 JWT。仅当 AUTH_ENABLED=1 时其它写接口才校验它。"""
     ensure_users()
@@ -1033,7 +1033,7 @@ def api_login(req: LoginRequest):
             "auth_enabled": auth.auth_enabled()}
 
 
-@app.get("/api/me")
+@app.get("/api/me", summary="当前身份与角色", tags=["安全"])
 def api_me(user: dict = Depends(current_user)):
     """当前身份，前端用它决定要不要显示"审计"入口。"""
     return {"username": user["username"], "role": user["role"],
