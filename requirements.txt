@@ -10,3 +10,6 @@ onnxruntime==1.32.0
 
 # 接华为云 RDS for MySQL 时需要（默认 sqlite 时不导入，不影响本地启动）
 pymysql==1.2.4
+# MySQL 8.4 默认认证 caching_sha2_password 要求；没有它会报
+# "cryptography is required for sha256_password or caching_sha2_password"
+cryptography==51.0.1
