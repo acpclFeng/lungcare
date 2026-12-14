@@ -2,6 +2,8 @@
 
 > 第十一届华为 ICT 大赛中国创新赛 · 赛题 1「基于华为云产品打造 AI 创新应用」
 > 杭州电子科技大学 · EWBOOM 队
+>
+> 开源地址：<https://github.com/acpclFeng/lungcare> · MIT License · 在线 Demo：<http://115.175.72.194:8098/>
 
 ## 它解决什么
 
