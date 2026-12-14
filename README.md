@@ -135,6 +135,19 @@ powershell -ExecutionPolicy Bypass -File .\deploy\sync.ps1
 它会 scp 代码/病例数据并 `systemctl restart lungcare`，最后 curl `/api/healthz` 自检。
 Linux/macOS 直接用 `scp -r` 或先 `git push` 再在服务器 `git pull`。
 
+### CodeArts Skill：one-click-deploy（带分步计时）
+
+仓库内置一个项目级 Skill：`.codeartsdoer/skills/one-click-deploy/SKILL.md`（CodeArts IDE 打开本项目自动发现）。
+在 CodeArts 对话里说「用 one-click-deploy 技能把肺影随访部署到 ECS」，智能体会执行：
+
+```powershell
+powershell -ExecutionPolicy Bypass -File deploy\deploy_with_timing.ps1 -Server 115.175.72.194
+```
+
+脚本按 代码同步 / 病例同步 / 文档同步 / 重启服务 / 健康检查 五步执行并分别计时，
+写出 `deploy/timings.json`（同时上传到服务器 `/opt/lungcare/deploy/timings.json`）。
+实测本机 → ECS 一次全量部署约 **16 秒**（见 `deploy/timings.json`）。
+
 ## 环境变量
 
 | 变量 | 默认 | 说明 |
