@@ -1,0 +1,203 @@
+# 肺影随访 · 面向基层的肺结节纵向随访智能决策助手
+
+> 第十一届华为 ICT 大赛中国创新赛 · 赛题 1「基于华为云产品打造 AI 创新应用」
+> 杭州电子科技大学 · EWBOOM 队
+
+## 它解决什么
+
+低剂量 CT 筛查普及后，「肺结节」从一个诊断结论变成一种需要长期管理的状态。基层真正缺的不是
+「这次是不是癌」，而是**「这个病人下一次什么时候回来」**。
+
+现有 AI 辅助诊断产品几乎都停在「单次影像 + 良恶性概率」：给一个数字便结束，既不回答
+「3 个月还是 12 个月复查」，也解释不了「为什么」；概率普遍未校准，医生不敢采信。
+
+本项目把问题重新定义为**纵向随访的节奏决策**：输入同一患者 T0 / T1 两次 LDCT 的结节区域，
+输出**校准后的风险分层、置信区间与随访建议**（3 / 6 / 12 个月），并强制加一条**拒识规则**——
+两个时点意见跨档、或区间跨过高危阈值时，系统明确给出「建议人工复核」，而不是硬凑一个概率。
+
+## 效果（NLST 公开队列，患者级 5 折交叉验证）
+
+| 指标 | 数值 | 说明 |
+|---|---|---|
+| AUC（部署口径） | **0.917 ± 0.033** | 18 视图 TTA，5 折 OOF |
+| AUC（3 种子平均） | 0.920 ± 0.034 | 与论文 / 基线对比用 |
+| 文献协议基线 | 0.724 ± 0.036 | 按原协议复现 |
+| 团队手工几何特征基线 | 0.855 | 本方案相对提升 **+0.065** |
+| 期望校准误差 ECE | **0.0587 → 0.0412** | 温度缩放后，AUC 不变 |
+| 单例 CPU 延迟 | **0.44 s** | 含 18 视图预处理，无 GPU |
+| 拒识率 | **12.3%** | 被拒的 48 例中 71% 为恶性 |
+
+> 数据：NLST 公开纵向队列 390 例（160 恶性 / 230 良性），1277 个 ROI，两次检查间隔中位 364 天。
+
+## 系统怎么跑
+
+```
+浏览器（上传 / 看结论 / 取报告）
+      │  HTTPS + JSON
+      ▼
+ECS · FastAPI 推理服务 ── 18 视图 TTA 前向 ──► 校准概率 + 区间
+      │                                          │
+      │                                          ▼
+      │                                    三档分流 / 拒识
+      ├─► RDS for MySQL   随访档案、报告版本、审计日志
+      ├─► Redis           推理结果缓存（同输入不重复算）
+      └─► OBS             原始 ROI、报告 PDF
+                     │
+                     ▼
+            盘古大模型（MaaS）→ 三段式报告草稿（可降级模板）
+```
+
+## 纵向随访与生长判读（VDT）
+
+一次概率只能回答「这次像不像癌」；决定下一次什么时候复查的是**生长速度**。
+医生录入每次的结节径线，系统按球体体积换算给出 VDT（体积倍增时间）、年增长速率、
+六态状态机（新发现 / 生长中 / 生长待定 / 稳定 / 缩小 / 失访）与下一次复查日期。
+
+```
+VDT = (ln2 / 3) · Δt / ln(d1 / d0)        d0、d1 为前后两次最长径，Δt 为间隔天数
+```
+
+| VDT | 判读 | 依据 |
+|---|---|---|
+| < 400 天 | 可疑生长 | 文献常用切点 |
+| 400 ~ 600 天 | 生长待定 | 灰区，既不能报稳定也不能报生长 |
+| > 600 天 | 稳定 | 同上 |
+
+计划复查日由模型给出的 3 / 6 / 12 个月推出；超过计划日 90 天未复查标为「失访」，
+但**生长中的病例不因逾期而降级**——风险优先级高于流程状态。
+
+> **一个必须交代的取舍**：径线**不取**图像估计值。我们试过用 ROI 阈值分割反推等效直径，
+> 在演示病例上偏差可达 2 倍（20 mm 的结节估成 13 mm，30 mm 的估成 72 mm），因为 64×64 的 ROI
+> 已经丢掉了边缘细节。所以 VDT 只吃医生录入的径线，把「测不准」留给真正的测量工具（PACS 卡尺），
+> 系统只负责算它算不动的那部分。
+
+配套两条落地能力：**一键导出 CSV**（汇总 / 逐次径线两种口径，带 BOM，Excel 直接打开不乱码）
+和**全操作审计**（谁、何时、对哪个病例做了什么）——后者是「模型给建议、医生签字」
+这条责任链能被医院信息科接受的前提。
+
+**18 视图怎么来的**：以结节中心沿 z 轴取 16 层 ROI，每个时点取 z±1 三层 × 3 种视场
+（64 / 48 / 32 mm）× 2 个时点 = 18 个视图。全部预处理（裁剪、缩放、归一化、堆叠）
+都编译进了 ONNX 计算图，服务端只喂 `(B, 2, 16, 64, 64)` 的原始 ROI。
+
+## 快速开始（本地）
+
+```bash
+python -m venv .venv && . .venv/bin/activate     # Windows: .venv\Scripts\activate
+pip install -r requirements.txt
+
+# 有导出好的模型时
+INFER_BACKEND=onnx uvicorn api.main:app --port 8098
+
+# 没有模型也能跑通整条链路（确定性伪概率）
+INFER_BACKEND=stub uvicorn api.main:app --port 8098
+```
+
+打开 <http://127.0.0.1:8098/> 即可。顶部那行会显示当前是 `onnx` 还是 `stub`、报告走的是
+`template` 还是 `pangu`——演示时可以直接指着这一行说明「现在跑的是真模型」。
+
+## 部署到华为云 ECS（一键）
+
+在仓库根目录执行：
+
+```bash
+sudo bash deploy/install.sh
+```
+
+它会：检查 Python 版本（numpy 2.5 需要 ≥ 3.11，Ubuntu 22.04 自带的 3.10 不够，脚本会自动处理）→
+建用户与 venv → 装依赖 → 生成 `.env` → 注册 systemd（开机自启、崩溃重启）→ 健康检查。
+
+服务常驻管理：
+
+```bash
+journalctl -u lungcare -f              # 看日志
+sudo systemctl restart lungcare        # 改完 .env 后重启
+```
+
+也可以用 Docker：
+
+```bash
+docker build -t lungcare .
+docker run -d --name lungcare -p 8098:8098 --env-file .env lungcare
+```
+
+## 环境变量
+
+| 变量 | 默认 | 说明 |
+|---|---|---|
+| `INFER_BACKEND` | `onnx` | `onnx` 走真模型；`stub` 用确定性伪概率演示 |
+| `DATABASE_URL` | 空（sqlite `data/app.db`） | 填 `mysql://user:pass@host:3306/db` 即切到华为云 RDS |
+| `LLM_PROVIDER` | `none` | `none` 用模板；`pangu` / `openai` 调 OpenAI 兼容接口 |
+| `LLM_BASE_URL` / `LLM_API_KEY` / `LLM_MODEL` | 空 | 盘古（ModelArts Studio）的接入点与密钥 |
+| `REDIS_URL` | 空 | 留空则用进程内缓存 |
+| `OBS_BUCKET` / `OBS_ENDPOINT` / `OBS_AK` / `OBS_SK` | 空 | 留空则写本地磁盘 |
+
+完整样例见 [`.env.example`](.env.example)。
+
+## 主要接口
+
+| 方法 | 路径 | 说明 |
+|---|---|---|
+| GET | `/api/healthz` | 健康检查，返回模型与报告来源 |
+| GET | `/api/cases` | 5 个演示病例（覆盖五种结局） |
+| POST | `/api/predict_case` | 按病例名推理，返回 `p_cal / lo / hi / tier / interval_months` |
+| POST | `/api/predict` | 上传 T0 / T1 两张图推理 |
+| POST | `/api/report` | 生成三段式报告草稿并落库（版本自增） |
+| GET | `/api/followup/{patient_id}` | 该患者历次随访记录 |
+| GET | `/api/stats` | 各分层例数、平均风险值 |
+| GET | `/api/nodule/{case_id}` | 纵向随访视图：逐次径线、VDT、状态、计划复查日、判读说明 |
+| POST | `/api/nodule/{case_id}/followups` | 补录一次径线测量（`exam_date` / `diameter_mm` / `reader`） |
+| GET | `/api/nodules/export.csv` | `kind=summary`（默认）汇总表；`kind=records` 逐次径线表 |
+| GET | `/api/audit` | 审计日志（`limit` 默认 50），旁路写库，失败不影响主流程 |
+
+## 目录结构
+
+```
+api/decide.py         决策层：阈值、三档分流、拒识、措辞（纯标准库，零依赖）
+api/clinical.py       随访层：VDT、六态状态机、复查计划、判读措辞（纯标准库）
+api/infer.py          模型层：torch 加载 ckpt、视图展开、温度校准（离线科研用，容器里不装）
+api/llm.py            盘古适配层：OpenAI 兼容协议 + 数字审计防编造 + 自动降级
+api/main.py           FastAPI 服务层（CodeArts 生成，含 RDS 双驱动适配）
+web/index.html        可交互 Demo 页面
+model/export_onnx.py  ckpt → ONNX（端到端，含预处理）+ 数值一致性校验
+model/lung.onnx       导出产物
+deploy/install.sh     ECS 一键部署
+deploy/lungcare.service  systemd 单元
+data/cases/           5 个演示病例（npz + manifest）
+tools/                病例挑选、指标复算等脚本
+tests/                55 项自动化测试（决策层 / 随访层 / HTTP 接口 / CSV / 审计）
+```
+
+### 三层分离是刻意的
+
+- **决策层**（`decide.py`）纯标准库，因为它承载临床规则，必须能被审查、被单独测试；
+- **模型层**（`infer.py`）依赖 torch，只在科研机上跑，容器里不装——服务端只需要 ONNX；
+- **服务层**（`main.py`）绝不 `import infer`，只认 `decide` 和 `onnxruntime`。
+
+这样一来，"阈值从哪来""模型算的是什么""服务怎么拼起来"三件事可以分开答辩，也分开复现。
+
+## 与华为云的关系
+
+| 华为云能力 | 用在哪 | 状态 |
+|---|---|---|
+| 码道 CodeArts 代码智能体 | 生成服务层骨架、Dockerfile、修 ONNX 维度/PDF 排版/跨域三类故障 | 已使用 |
+| ECS | 用户态服务部署 | 见 `deploy/` |
+| RDS for MySQL | 随访档案与报告版本 | 代码支持，填 `DATABASE_URL` 即切换 |
+| Redis | 推理结果缓存 | 待接入（占位） |
+| OBS | 影像与报告制品 | 待接入（占位） |
+| 盘古大模型（MaaS） | 报告草稿生成 | 代码支持，填 `LLM_*` 即启用；未配置时自动降级模板 |
+
+## 复现
+
+```bash
+python tools/pick_cases.py        # 重新挑 5 个演示病例（会打印每例的 p / 区间 / 分层）
+python tools/repick_case3.py      # 按 ROI 质量重挑中间地带那个病例
+python -m pytest -q               # 55 项单测，约 1 秒
+```
+
+## 免责声明
+
+本项目为竞赛作品与研究原型，输出仅供临床参考，**不构成诊断结论**，最终诊断以医师意见为准。
+
+## 许可
+
+MIT，见 [LICENSE](LICENSE)。转载与二次开发请保留免责声明。

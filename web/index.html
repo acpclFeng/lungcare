@@ -1,0 +1,561 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>肺影随访 · 肺结节纵向随访决策</title>
+<style>
+  :root{
+    --ink:#0f172a; --sub:#475569; --muted:#64748b; --line:#e2e8f0;
+    --bg:#f6f8fb; --card:#ffffff; --accent:#0f766e;
+    --low:#15803d; --mid:#b45309; --high:#b91c1c;
+  }
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--ink);
+       font:15px/1.6 -apple-system,"Segoe UI","Microsoft YaHei",system-ui,sans-serif}
+  a{color:var(--accent)}
+  .wrap{max-width:1200px;margin:0 auto;padding:0 20px}
+
+  /* 顶栏 */
+  .top{background:#fff;border-bottom:1px solid var(--line);position:sticky;top:0;z-index:9}
+  .top .wrap{display:flex;align-items:center;gap:14px;height:60px}
+  .brand{font-weight:700;font-size:17px;letter-spacing:.2px}
+  .brand span{color:var(--accent)}
+  .tag{font-size:12px;color:var(--muted);border:1px solid var(--line);border-radius:999px;padding:2px 9px}
+  .spacer{flex:1}
+  .health{font-size:12.5px;color:var(--muted)}
+  .dot{display:inline-block;width:7px;height:7px;border-radius:50%;background:#22c55e;margin-right:6px}
+
+  /* 布局 */
+  .main{display:grid;grid-template-columns:286px 1fr;gap:20px;padding:20px 0 60px}
+  @media(max-width:900px){.main{grid-template-columns:1fr}}
+
+  .card{background:var(--card);border:1px solid var(--line);border-radius:12px}
+  .card h3{margin:0;padding:14px 16px;font-size:14px;color:var(--sub);
+           border-bottom:1px solid var(--line);font-weight:600}
+  .pad{padding:16px}
+
+  /* 病例列表 */
+  .caselist{padding:8px}
+  .case{display:flex;align-items:center;gap:10px;padding:10px 10px;border-radius:9px;
+        cursor:pointer;border:1px solid transparent}
+  .case:hover{background:#f1f5f9}
+  .case.on{background:#ecfdf5;border-color:#99f6e4}
+  .bar{width:4px;height:30px;border-radius:2px;flex:none}
+  .case .t{font-size:14px;font-weight:600}
+  .case .s{font-size:12px;color:var(--muted)}
+  .b-low{background:var(--low)} .b-mid{background:var(--mid)}
+  .b-high{background:var(--high)} .b-recheck_by_radiologist{background:#7c3aed}
+
+  /* 患者条 */
+  .patient{display:flex;flex-wrap:wrap;gap:22px;align-items:baseline;padding:14px 16px}
+  .patient .id{font-size:16px;font-weight:700}
+  .kv{font-size:13px;color:var(--muted)}
+  .kv b{color:var(--ink);font-weight:600}
+
+  /* 影像 + 刻度 */
+  .views{display:grid;grid-template-columns:1fr 1fr;gap:14px;padding:16px}
+  @media(max-width:760px){.views{grid-template-columns:1fr}}
+  .imgbox{border:1px solid var(--line);border-radius:10px;overflow:hidden;background:#0b1220}
+  .imgbox img{display:block;width:100%;image-rendering:pixelated}
+  .imgbox .cap{background:#fff;border-top:1px solid var(--line);padding:7px 10px;
+               font-size:12.5px;color:var(--sub);display:flex;justify-content:space-between}
+  .zrow{display:flex;align-items:center;gap:10px;padding:0 16px 16px;font-size:12.5px;color:var(--muted)}
+  .zrow input[type=range]{flex:1;max-width:280px}
+
+  /* 风险刻度 */
+  .gauge{position:relative;height:44px;margin:6px 0 4px}
+  .gauge .band{position:absolute;top:14px;height:16px;border-radius:3px}
+  .gauge .ci{position:absolute;top:9px;height:26px;border-left:2px solid #334155;
+             border-right:2px solid #334155;background:rgba(51,65,85,.10);border-radius:3px}
+  .gauge .mark{position:absolute;top:4px;width:2px;height:36px;background:var(--ink)}
+  .gauge .mark::after{content:"";position:absolute;top:-5px;left:-4px;width:10px;height:10px;
+                      background:var(--ink);border-radius:50%}
+  .scale{display:flex;justify-content:space-between;font-size:11.5px;color:var(--muted)}
+  .bands{display:flex;gap:14px;font-size:12px;color:var(--muted);margin-top:8px}
+  .bands i{display:inline-block;width:9px;height:9px;border-radius:2px;margin-right:5px}
+
+  /* 结论 */
+  .verdict{display:grid;grid-template-columns:auto 1fr;gap:18px;align-items:center;padding:16px}
+  @media(max-width:760px){.verdict{grid-template-columns:1fr}}
+  .bignum{font-size:44px;font-weight:750;line-height:1;letter-spacing:-1px}
+  .bignum small{font-size:14px;font-weight:500;color:var(--muted);margin-left:6px}
+  .pill{display:inline-block;padding:3px 11px;border-radius:999px;font-size:13px;font-weight:600;color:#fff}
+  .p-low{background:var(--low)} .p-mid{background:var(--mid)}
+  .p-high{background:var(--high)} .p-recheck_by_radiologist{background:#7c3aed}
+  .action{font-size:20px;font-weight:700;margin-top:6px}
+  .reason{color:var(--sub);font-size:13.5px;margin-top:8px}
+
+  .btns{display:flex;gap:10px;flex-wrap:wrap;padding:0 16px 16px}
+  button{font:inherit;cursor:pointer;border-radius:9px;padding:9px 16px;border:1px solid var(--line);
+         background:#fff;color:var(--ink)}
+  button.primary{background:var(--accent);border-color:var(--accent);color:#fff;font-weight:600}
+  button:disabled{opacity:.55;cursor:default}
+
+  textarea{width:100%;min-height:150px;border:1px solid var(--line);border-radius:10px;padding:14px;
+           font:14px/1.8 "Microsoft YaHei",monospace;color:var(--ink);resize:vertical;background:#fff}
+  .meta{font-size:12.5px;color:var(--muted);margin-top:8px;display:flex;justify-content:space-between}
+
+  /* 时间轴 */
+  .tl{padding:6px 16px 16px}
+  .tl .row{display:grid;grid-template-columns:132px 1fr auto;gap:12px;padding:9px 0;
+           border-bottom:1px dashed var(--line);font-size:13.5px;align-items:center}
+  .tl .row:last-child{border-bottom:0}
+  .tl .when{color:var(--muted);font-size:12.5px}
+  .empty{color:var(--muted);font-size:13px;padding:10px 16px 16px}
+
+  details.up{margin-top:16px}
+  details.up summary{cursor:pointer;font-size:13.5px;color:var(--sub);padding:12px 16px}
+  .upbody{padding:0 16px 16px;display:flex;gap:14px;flex-wrap:wrap;align-items:flex-end}
+  .upbody label{font-size:12.5px;color:var(--muted);display:flex;flex-direction:column;gap:6px}
+  .foot{text-align:center;color:var(--muted);font-size:12px;padding:0 0 40px}
+
+  /* 纵向随访 */
+  .tag{display:inline-block;margin-left:8px;padding:2px 8px;border-radius:999px;font-size:11.5px;
+       font-weight:500;background:#fff7ed;color:#b45309;border:1px solid #fed7aa;vertical-align:1px}
+  .fugrid{display:grid;grid-template-columns:repeat(3,1fr);gap:12px;margin:4px 0 12px}
+  .fugrid .t{border:1px solid var(--line);border-radius:10px;padding:10px 12px;background:#fcfdfe}
+  .fugrid .t .l{font-size:12px;color:var(--muted);margin-bottom:4px}
+  .fugrid .t .v{font-size:19px;font-weight:600;letter-spacing:-.3px}
+  .fugrid .t .v small{font-size:12px;font-weight:400;color:var(--muted);margin-left:4px}
+  .funarr{font-size:13.5px;line-height:1.75;color:var(--sub);background:#f8fafc;
+          border-left:3px solid #cbd5e1;border-radius:0 8px 8px 0;padding:9px 13px;margin-bottom:12px}
+  .futable{width:100%;border-collapse:collapse;font-size:13px}
+  .futable th{text-align:left;font-weight:500;color:var(--muted);font-size:12px;
+              padding:6px 8px;border-bottom:1px solid var(--line)}
+  .futable td{padding:7px 8px;border-bottom:1px dashed var(--line)}
+  .futable td.num{font-variant-numeric:tabular-nums}
+  .fuadd{display:flex;gap:10px;align-items:center;margin-top:12px;flex-wrap:wrap}
+  .fuadd input{padding:7px 10px;border:1px solid var(--line);border-radius:8px;font-size:13px;
+               font-family:inherit;color:var(--ink)}
+  .fuadd input[type=number]{width:110px}
+  .st-grow{color:#b91c1c}.st-indet{color:#b45309}.st-stable{color:#166534}
+  .st-shrink{color:#0e7490}.st-lost{color:#7c3aed}.st-new{color:#475569}
+  .h3r{float:right;font-weight:400;font-size:12.5px}
+  .mini{color:var(--accent);text-decoration:none;margin-left:12px}
+  .mini:hover{text-decoration:underline}
+  .auditbox{margin-top:12px;border-top:1px dashed var(--line);padding-top:4px}
+  .auditbox summary{cursor:pointer;font-size:12.5px;color:var(--muted);padding:8px 0}
+  .auditbox .futable td{font-size:12px;color:var(--sub)}
+</style>
+</head>
+<body>
+
+<div class="top">
+  <div class="wrap">
+    <div class="brand">肺影随访<span>·</span>肺结节纵向随访决策</div>
+    <span class="tag">研究演示 · 非医疗器械</span>
+    <div class="spacer"></div>
+    <div class="health" id="health"><span class="dot"></span>正在检查服务…</div>
+  </div>
+</div>
+
+<div class="wrap">
+  <div class="main">
+    <!-- 左：病例列表 -->
+    <aside>
+      <div class="card">
+        <h3>演示病例</h3>
+        <div class="caselist" id="caseList"><div class="empty">加载中…</div></div>
+      </div>
+      <div class="card" style="margin-top:14px">
+        <h3>说明</h3>
+        <div class="pad" style="font-size:12.5px;color:var(--muted)">
+          5 例均来自 NLST 公开纵向队列。点击任一病例即可跑真实模型——输入是 16 层 ROI，不是截图。
+        </div>
+      </div>
+    </aside>
+
+    <!-- 右：详情 -->
+    <section>
+      <div class="card">
+        <div class="patient" id="patientBar">
+          <div class="kv">请从左侧选择一个病例</div>
+        </div>
+      </div>
+
+      <div class="card" style="margin-top:14px">
+        <h3>① 影像对照（纵轴 Z 层可拖动）</h3>
+        <div class="views" id="views">
+          <div class="imgbox">
+            <img id="imgT0" alt="T0" />
+            <div class="cap"><span>T0 · 基线扫描</span><span id="capT0"></span></div>
+          </div>
+          <div class="imgbox">
+            <img id="imgT1" alt="T1" />
+            <div class="cap"><span>T1 · 随访扫描</span><span id="capT1"></span></div>
+          </div>
+        </div>
+        <div class="zrow">
+          <span>Z 层</span>
+          <input type="range" id="zrange" min="0" max="15" value="8" />
+          <span id="zval">8 / 16</span>
+          <span style="margin-left:auto">64×64 ROI · 最近邻放大，未做插值</span>
+        </div>
+      </div>
+
+      <div class="card" style="margin-top:14px" id="resultCard">
+        <h3>② 决策结果</h3>
+        <div class="verdict">
+          <div style="min-width:170px">
+            <div class="bignum" id="pcal">—<small>校准风险</small></div>
+            <div class="kv" style="margin-top:6px" id="ciText">参考区间 —</div>
+          </div>
+          <div>
+            <div id="tierPill" class="pill p-low">—</div>
+            <div class="action" id="actionText">—</div>
+            <div class="reason" id="reasonText"></div>
+          </div>
+        </div>
+        <div class="pad" style="padding-top:0">
+          <div class="gauge" id="gauge">
+            <div class="band" style="left:0;width:15%;background:#dcfce7"></div>
+            <div class="band" style="left:15%;width:50%;background:#fef3c7"></div>
+            <div class="band" style="left:65%;width:35%;background:#fee2e2"></div>
+            <div class="ci" id="gCI" style="left:0;width:0"></div>
+            <div class="mark" id="gMark" style="left:0"></div>
+          </div>
+          <div class="scale"><span>0.00</span><span>0.15 低/中</span><span>0.65 中/高</span><span>1.00</span></div>
+          <div class="bands">
+            <span><i style="background:#dcfce7"></i>低位 → 12 个月</span>
+            <span><i style="background:#fef3c7"></i>中间地带 → 6 个月</span>
+            <span><i style="background:#fee2e2"></i>高危 → 3 个月</span>
+            <span><i style="background:rgba(51,65,85,.18)"></i>竖条 = 18 视图分歧区间</span>
+          </div>
+        </div>
+        <div class="btns">
+          <button class="primary" id="btnReport" disabled>生成结构化报告</button>
+          <button id="btnFollowup" disabled>查看随访时间轴</button>
+        </div>
+      </div>
+
+      <div class="card" style="margin-top:14px" id="reportCard">
+        <h3>③ 报告草稿 <span style="font-weight:400;font-size:12.5px;color:var(--muted)">（医生可直接改字后签字，模型只给草稿）</span></h3>
+        <div class="pad">
+          <textarea id="reportText" placeholder="点击「生成结构化报告」后，这里会出现三段式草稿……"></textarea>
+          <div class="meta"><span id="reportMeta">—</span><span id="reportStamp"></span></div>
+        </div>
+      </div>
+
+      <div class="card" style="margin-top:14px">
+        <h3>④ 随访时间轴</h3>
+        <div class="tl" id="timeline"><div class="empty">尚未加载</div></div>
+      </div>
+
+      <div class="card" style="margin-top:14px">
+        <h3>⑤ 纵向随访与生长判读 <span style="font-weight:400;font-size:12.5px;color:var(--muted)">（径线 → 体积倍增时间 VDT → 状态 → 复查计划）</span><span class="tag" id="fuSeed" style="display:none">示例径线</span>
+          <span class="h3r">
+            <a class="mini" href="/api/nodules/export.csv" download>汇总 CSV</a>
+            <a class="mini" href="/api/nodules/export.csv?kind=records" download>逐次径线 CSV</a>
+          </span>
+        </h3>
+        <div class="pad">
+          <div class="fugrid" id="fuGrid"></div>
+          <div class="funarr" id="fuNarr">尚未加载</div>
+          <table class="futable" id="fuTable"></table>
+          <div class="fuadd">
+            <input type="date" id="fuDate" />
+            <input type="number" id="fuMm" step="0.1" min="1" max="120" placeholder="直径 mm" />
+            <button id="btnAddFu">补录一次径线测量</button>
+            <span id="fuMsg" style="font-size:12.5px;color:var(--muted)"></span>
+          </div>
+
+          <details class="auditbox">
+            <summary>审计日志（最近 10 条操作）</summary>
+            <table class="futable" id="auditTable"></table>
+          </details>
+        </div>
+      </div>
+
+      <details class="up card">
+        <summary>其它：上传自己的图像跑一次（Demo 简化，会把单张图复制成 16 层）</summary>
+        <div class="upbody">
+          <label>T0 图像<input type="file" id="f0" accept="image/*" /></label>
+          <label>T1 图像<input type="file" id="f1" accept="image/*" /></label>
+          <label>患者 ID<input type="text" id="pid" placeholder="可空" style="padding:8px;border:1px solid var(--line);border-radius:8px" /></label>
+          <button id="btnUpload">上传并分析</button>
+        </div>
+      </details>
+
+      <div class="foot">本结果由算法生成，仅供临床参考，最终诊断以医师意见为准。</div>
+    </section>
+  </div>
+</div>
+
+<script>
+  const $ = (id) => document.getElementById(id);
+  const TIER_CN = { high: "高危", mid: "中间地带", low: "低位", recheck_by_radiologist: "建议人工复核" };
+  const BAND = { high: "p-high", mid: "p-mid", low: "p-low", recheck_by_radiologist: "p-recheck_by_radiologist" };
+  const CN = {
+    case1_high_malignant: "高危 · 恶性",
+    case2_recheck_uncertain: "转人工 · 不确定",
+    case3_mid_malignant: "中间地带 · 恶性",
+    case4_low_benign: "低位 · 良性",
+    case5_mid_falsepos: "误报对照 · 良性",
+  };
+  let CASES = [], CUR = null;
+
+  async function health() {
+    try {
+      const d = await (await fetch("/api/healthz")).json();
+      $("health").innerHTML = `<span class="dot"></span>服务正常 · 模型 ${d.model} · 后端 ${d.backend}`;
+    } catch (e) {
+      $("health").innerHTML = `<span class="dot" style="background:#ef4444"></span>无法连接服务`;
+    }
+  }
+
+  async function loadCases() {
+    const box = $("caseList");
+    try {
+      const d = await (await fetch("/api/cases")).json();
+      CASES = d.cases || [];
+      if (!CASES.length) { box.innerHTML = `<div class="empty">${d.hint || "暂无病例"}</div>`; return; }
+      box.innerHTML = "";
+      CASES.forEach((c) => {
+        const el = document.createElement("div");
+        el.className = "case";
+        el.dataset.case = c.case;
+        el.innerHTML = `<span class="bar b-${c.tier}"></span>
+          <span><span class="t">${CN[c.case] || c.case}</span><br>
+          <span class="s">NLST-${c.pid} · 风险 ${c.p_cal.toFixed(2)}</span></span>`;
+        el.onclick = () => selectCase(c);
+        box.appendChild(el);
+      });
+      // 支持 ?case=case4_low_benign 直接定位，答辩时可以从一个病例快速切到另一个
+      const want = new URLSearchParams(location.search).get("case");
+      selectCase(CASES.find((x) => x.case === want) || CASES[0]);
+    } catch (e) {
+      box.innerHTML = `<div class="empty">加载失败：${e}</div>`;
+    }
+  }
+
+  async function selectCase(c) {
+    CUR = c;
+    document.querySelectorAll(".case").forEach((el) =>
+      el.classList.toggle("on", el.dataset.case === c.case));
+    $("patientBar").innerHTML = `
+      <div class="id">NLST-${c.pid}</div>
+      <div class="kv">年龄 <b>${c.age ?? "—"}</b> 岁 · 性别 <b>${c.sex ?? "—"}</b></div>
+      <div class="kv">结节直径 <b>${c.lesion_mm ?? "—"}</b>${c.lesion_mm ? " mm" : ""}</div>
+      <div class="kv">两次扫描间隔 <b>${c.interval_days ?? "—"}</b>${c.interval_days ? " 天" : ""}</div>
+      <div class="kv">影像 <b>${c.n_screens ?? 2}</b> 次扫描 · 模型 <b>lung.onnx / fold0</b></div>`;
+    paintSlices(c.case, Number($("zrange").value));
+
+    const r = await fetch("/api/predict_case", {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ case: c.case }),
+    });
+    const d = await r.json();
+    if (!r.ok) { $("reasonText").textContent = "推理失败：" + (d.detail || r.status); return; }
+    renderVerdict(d);
+    $("reportText").value = "";
+    $("reportMeta").textContent = "—";
+    loadTimeline(d.patient_id);
+    await loadNodule(c.case);
+  }
+
+  function paintSlices(name, z) {
+    $("imgT0").src = `/api/case/${name}/slice?t=0&z=${z}&scale=4`;
+    $("imgT1").src = `/api/case/${name}/slice?t=1&z=${z}&scale=4`;
+    $("capT0").textContent = `Z ${z} / 16`;
+    $("capT1").textContent = `Z ${z} / 16`;
+    $("zval").textContent = `${z} / 16`;
+  }
+
+  function renderVerdict(d) {
+    $("pcal").innerHTML = `${d.p_cal.toFixed(2)}<small>校准风险</small>`;
+    $("ciText").textContent = `参考区间 ${d.lo.toFixed(2)} – ${d.hi.toFixed(2)}（18 视图分歧）`;
+    const pill = $("tierPill");
+    pill.className = "pill " + (BAND[d.tier] || "p-low");
+    pill.textContent = TIER_CN[d.tier] || d.tier;
+    $("actionText").textContent = d.interval_months == null
+      ? "转影像科医师复核"
+      : `${d.interval_months} 个月后复查`;
+    $("reasonText").textContent = d.reason;
+
+    const lo = Math.max(0, Math.min(1, d.lo)), hi = Math.max(0, Math.min(1, d.hi));
+    $("gCI").style.left = (lo * 100) + "%";
+    $("gCI").style.width = Math.max(0.5, (hi - lo) * 100) + "%";
+    $("gMark").style.left = (d.p_cal * 100) + "%";
+
+    $("btnReport").disabled = false;
+    $("btnFollowup").disabled = false;
+    $("btnReport").dataset.pid = d.patient_id;
+    $("btnFollowup").dataset.pid = d.patient_id;
+  }
+
+  // ── ⑤ 纵向随访与生长判读 ──────────────────────────────────────────────
+  const STATE_CLS = {
+    new: "st-new", growing: "st-grow", indeterminate: "st-indet",
+    stable: "st-stable", shrinking: "st-shrink", lost: "st-lost",
+  };
+
+  async function loadNodule(caseId) {
+    $("fuMsg").textContent = "";
+    try {
+      const r = await fetch(`/api/nodule/${caseId}`);
+      const d = await r.json();
+      if (!r.ok) { $("fuNarr").textContent = "读取失败：" + (d.detail || r.status); return; }
+      renderNodule(d);
+    } catch (e) {
+      $("fuNarr").textContent = "读取失败：无法连接服务";
+    }
+  }
+
+  function renderNodule(d) {
+    const s = d.summary || {};
+    $("fuSeed").style.display = d.seed_source === "demo" ? "" : "none";
+
+    const vdt = s.vdt_days
+      ? `${Math.round(s.vdt_days)}<small>天</small>`
+      : `—<small>体积未增大</small>`;
+    const rate = s.rate_mm_year == null
+      ? "—"
+      : `${s.rate_mm_year > 0 ? "+" : ""}${s.rate_mm_year.toFixed(1)}<small>mm/年</small>`;
+    const nx = s.next_exam
+      ? `${s.next_exam}${s.overdue_days
+          ? ` · <span style="color:#b91c1c">逾期 ${s.overdue_days} 天</span>`
+          : ` · ${d.plan_months} 个月后`}`
+      : "—";
+
+    $("fuGrid").innerHTML = `
+      <div class="t"><div class="l">体积倍增时间 VDT</div><div class="v">${vdt}</div></div>
+      <div class="t"><div class="l">径线年增长</div><div class="v">${rate}</div></div>
+      <div class="t"><div class="l">状态 / 下次复查</div>
+        <div class="v ${STATE_CLS[s.state] || ""}">${s.state_cn || "—"}</div>
+        <div style="font-size:12px;color:var(--muted);margin-top:2px">${nx}</div></div>`;
+
+    $("fuNarr").textContent = d.narrative || "—";
+
+    const recs = d.records || [];
+    const rows = recs.map((r, i) => {
+      const p = recs[i - 1];
+      let dd = "—", col = "var(--muted)";
+      if (p) {
+        const dm = r.diameter_mm - p.diameter_mm;
+        dd = (dm > 0 ? "+" : "") + dm.toFixed(1) + " mm";
+        col = dm > 0.5 ? "#b91c1c" : dm < -0.5 ? "#0e7490" : "var(--muted)";
+      }
+      return `<tr><td class="num">${r.exam_date}</td>
+        <td class="num">${r.diameter_mm.toFixed(1)} mm</td>
+        <td class="num" style="color:${col}">${dd}</td>
+        <td>${r.reader || ""}</td></tr>`;
+    }).join("");
+    $("fuTable").innerHTML = `<thead><tr><th>检查日期</th><th>结节直径</th><th>较上次</th><th>录入</th></tr></thead>
+      <tbody>${rows || '<tr><td colspan="4" style="color:var(--muted)">暂无径线记录</td></tr>'}</tbody>`;
+  }
+
+  // 审计日志：只在展开时拉一次，避免每点一个病例都多打一次接口
+  async function loadAudit() {
+    try {
+      const d = await (await fetch("/api/audit?limit=10")).json();
+      const items = d.items || [];
+      const rows = items.map((a) => `<tr>
+        <td class="num" style="white-space:nowrap">${(a.ts || "").replace("T", " ").slice(5, 19)}</td>
+        <td>${a.action}</td><td>${a.subject}</td>
+        <td style="color:var(--muted)">${(a.detail || "").slice(0, 48)}</td></tr>`).join("");
+      $("auditTable").innerHTML =
+        `<thead><tr><th>时间</th><th>动作</th><th>对象</th><th>详情</th></tr></thead>
+         <tbody>${rows || '<tr><td colspan="4" style="color:var(--muted)">暂无记录</td></tr>'}</tbody>`;
+    } catch (e) {
+      $("auditTable").innerHTML = `<tbody><tr><td style="color:var(--muted)">读取失败</td></tr></tbody>`;
+    }
+  }
+  document.querySelector(".auditbox summary").addEventListener("click", loadAudit);
+
+  $("btnAddFu").onclick = async () => {    if (!CUR) return;
+    const dt = $("fuDate").value, mm = parseFloat($("fuMm").value);
+    if (!dt || !(mm > 0)) { $("fuMsg").textContent = "请填写日期与直径"; return; }
+    $("btnAddFu").disabled = true;
+    $("fuMsg").textContent = "写入中…";
+    try {
+      const r = await fetch(`/api/nodule/${CUR.case}/followups`, {
+        method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ exam_date: dt, diameter_mm: mm }),
+      });
+      const d = await r.json();
+      if (!r.ok) { $("fuMsg").textContent = "写入失败：" + (d.detail || r.status); return; }
+      renderNodule(d);
+      $("fuMsg").textContent = "已写入并重算";
+      $("fuMm").value = "";
+    } catch (e) {
+      $("fuMsg").textContent = "写入失败：无法连接服务";
+    } finally {
+      $("btnAddFu").disabled = false;
+    }
+  };
+
+  $("zrange").oninput = () => { if (CUR) paintSlices(CUR.case, Number($("zrange").value)); };
+
+  $("btnReport").onclick = async () => {
+    const pid = $("btnReport").dataset.pid;
+    if (!pid) return;
+    $("btnReport").disabled = true;
+    try {
+      const r = await fetch("/api/report", {
+        method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ patient_id: pid }),
+      });
+      const d = await r.json();
+      if (!r.ok) { alert("生成失败：" + (d.detail || r.status)); return; }
+      $("reportText").value = d.report_text;
+      $("reportMeta").textContent = `版本 v${d.version} · 已落库 · 修改后可直接签字`;
+      $("reportStamp").textContent = d.source && d.source !== "template"
+        ? "由 " + d.source.split(":")[0] + " 生成"
+        : "规则模板生成";
+      loadTimeline(pid);
+    } finally { $("btnReport").disabled = false; }
+  };
+
+  $("btnFollowup").onclick = () => {
+    const pid = $("btnFollowup").dataset.pid;
+    if (pid) loadTimeline(pid);
+  };
+
+  async function loadTimeline(pid) {
+    const box = $("timeline");
+    try {
+      const d = await (await fetch("/api/followup/" + encodeURIComponent(pid))).json();
+      if (!d.length) { box.innerHTML = `<div class="empty">暂无记录</div>`; return; }
+      box.innerHTML = d.map((v, i) => `
+        <div class="row">
+          <span class="when">${fmtTime(v.created_at)}</span>
+          <span><span class="pill ${BAND[v.tier] || "p-low"}" style="font-size:11.5px">${TIER_CN[v.tier] || v.tier}</span>
+            &nbsp;风险 ${Number(v.p_cal).toFixed(2)} · ${v.interval_months == null ? "转人工" : v.interval_months + " 个月"}</span>
+          <span class="when">#${d.length - i}</span>
+        </div>`).join("");
+    } catch (e) { box.innerHTML = `<div class="empty">加载失败：${e}</div>`; }
+  }
+
+  // created_at 存的是 UTC，这里换成浏览器本地时间
+  function fmtTime(s) {
+    if (!s) return "—";
+    const iso = s.endsWith("Z") || /[+-]\d\d:\d\d$/.test(s) ? s : s + "Z";
+    const d = new Date(iso);
+    if (isNaN(d)) return s;
+    const p = (n) => String(n).padStart(2, "0");
+    return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}`;
+  }
+
+  $("btnUpload").onclick = async () => {
+    const f0 = $("f0").files[0], f1 = $("f1").files[0];
+    if (!f0 || !f1) { alert("请选择 T0 和 T1 两张图片"); return; }
+    const fd = new FormData();
+    fd.append("file_t0", f0); fd.append("file_t1", f1);
+    fd.append("patient_id", $("pid").value.trim());
+    $("btnUpload").disabled = true;
+    try {
+      const r = await fetch("/api/predict", { method: "POST", body: fd });
+      const d = await r.json();
+      if (!r.ok) { alert("失败：" + (d.detail || r.status)); return; }
+      renderVerdict(d);
+      loadTimeline(d.patient_id);
+    } finally { $("btnUpload").disabled = false; }
+  };
+
+  $("fuDate").value = new Date().toISOString().slice(0, 10);
+  health();
+  loadCases();
+</script>
+</body>
+</html>

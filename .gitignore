@@ -1,0 +1,33 @@
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+*.egg-info/
+
+# 本地数据与数据库
+data/app.db
+data/uploads/
+*.db
+*.sqlite3
+
+# 密钥（绝对不能提交）
+.env
+.env.*
+!.env.example
+
+# 模型权重：ONNX 可以进仓库（44.7MB），原始 .pt 权重不进
+model/ckpt*/
+model/*.pt
+
+# 编辑器
+.vscode/
+.idea/
+.DS_Store
+
+# 运行时产物
+*.log
+demo_*.png
+.pytest_cache/
+.codeartsdoer/
+.security/

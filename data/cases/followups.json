@@ -1,0 +1,26 @@
+{
+  "source": "demo",
+  "note": "径线为演示用示例值：NLST 的逐次径线未随病例快照保留，这里按各病例的标注直径（lesion_mm）反推一条更早的径线，仅用于展示 VDT / 状态机 / 复查计划的计算链路，界面须标明“示例径线”。",
+  "records": {
+    "case1_high_malignant": [
+      {"exam_date": "2025-06-15", "diameter_mm": 12.0, "reader": "演示"},
+      {"exam_date": "2026-09-20", "diameter_mm": 20.0, "reader": "演示"}
+    ],
+    "case2_recheck_uncertain": [
+      {"exam_date": "2025-09-14", "diameter_mm": 9.4, "reader": "演示"},
+      {"exam_date": "2026-09-20", "diameter_mm": 10.0, "reader": "演示"}
+    ],
+    "case3_mid_malignant": [
+      {"exam_date": "2025-06-10", "diameter_mm": 16.0, "reader": "演示"},
+      {"exam_date": "2026-09-20", "diameter_mm": 20.0, "reader": "演示"}
+    ],
+    "case4_low_benign": [
+      {"exam_date": "2023-10-30", "diameter_mm": 5.0, "reader": "演示"},
+      {"exam_date": "2024-11-01", "diameter_mm": 4.6, "reader": "演示"}
+    ],
+    "case5_mid_falsepos": [
+      {"exam_date": "2025-10-18", "diameter_mm": 7.0, "reader": "演示"},
+      {"exam_date": "2026-09-20", "diameter_mm": 6.6, "reader": "演示"}
+    ]
+  }
+}

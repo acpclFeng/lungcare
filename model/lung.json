@@ -1,0 +1,32 @@
+{
+  "ckpt": "fold0_seed42.pt",
+  "onnx": "lung.onnx",
+  "input": "roi (B,2,16,64,64) float32, HU[-1000,400] -> [0,1]",
+  "output": "logits (B,18) float32, 每视图一个, 未过 sigmoid、未除温度",
+  "server_steps": "mean(axis=1) -> /T -> sigmoid; 区间由 18 个视图的分歧算出",
+  "preprocess": "in-graph: 中心裁剪 -> 双线性224 -> 3层RGB -> ImageNet归一化",
+  "views_mm": [
+    [
+      64,
+      64
+    ],
+    [
+      48,
+      48
+    ],
+    [
+      32,
+      32
+    ]
+  ],
+  "z_centers": [
+    6,
+    8,
+    10
+  ],
+  "n_views": 18,
+  "tta_flip": false,
+  "T": 1.5,
+  "export_max_delta_logit": 1.8835067749023438e-05,
+  "legacy_pipeline_delta": 3.410720825192115e-05
+}

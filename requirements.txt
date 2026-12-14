@@ -1,0 +1,12 @@
+# 肺影随访服务 · 运行依赖（锁死具体版本，禁止 >= 浮动）
+# 目标环境：华为云 ECS（无 GPU、容器内不安装 torch，推理只用 onnxruntime）
+# 说明：下列版本为队友本地已验证可用的版本组合。
+fastapi==0.115.6
+uvicorn[standard]==0.32.1
+python-multipart==0.0.34
+numpy==2.5.4
+pillow==13.0.0
+onnxruntime==1.32.0
+
+# 接华为云 RDS for MySQL 时需要（默认 sqlite 时不导入，不影响本地启动）
+pymysql==1.2.4

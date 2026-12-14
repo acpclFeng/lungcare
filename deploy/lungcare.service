@@ -1,0 +1,37 @@
+[Unit]
+Description=LungCare · 肺结节纵向随访决策服务
+Documentation=https://github.com/your-org/lungcare
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=lungcare
+WorkingDirectory=/opt/lungcare
+
+# 所有配置走 .env，线上改配置不用动 unit 文件
+EnvironmentFile=-/opt/lungcare/.env
+Environment=INFER_BACKEND=onnx
+Environment=PYTHONUNBUFFERED=1
+
+# workers=1：sqlite 下多进程会锁库；切到 RDS 后可以调成 2~4
+ExecStart=/opt/lungcare/.venv/bin/uvicorn api.main:app \
+    --host 0.0.0.0 --port 8098 --workers 1 --proxy-headers
+
+Restart=always
+RestartSec=3
+TimeoutStopSec=15
+
+# 基本加固：只允许写自己的工作目录
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=full
+ProtectHome=true
+ReadWritePaths=/opt/lungcare/data
+
+StandardOutput=journal
+StandardError=journal
+SyslogIdentifier=lungcare
+
+[Install]
+WantedBy=multi-user.target
