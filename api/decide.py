@@ -15,7 +15,7 @@ THR = (0.15, 0.65)
 
 # 三档对应的复查间隔（月）与分层标签
 INTERVAL = {"high": 3, "mid": 6, "low": 12}
-TIER_CN = {"high": "高危", "mid": "中危", "low": "低位", "recheck_by_radiologist": "建议人工复核"}
+TIER_CN = {"high": "高危", "mid": "中危", "low": "低危", "recheck_by_radiologist": "建议人工复核"}
 
 
 def triage(p_cal: float, lo: float, hi: float, thr: tuple = THR):
@@ -44,7 +44,7 @@ def reason_text(tier: str, p_cal: float, lo: float, hi: float) -> str:
     if tier == "recheck_by_radiologist":
         return (f"模型风险值 {p_cal:.2f}（区间 {lo:.2f}–{hi:.2f}）跨越高危决策阈值，"
                 f"结论不稳定，建议影像科医师复核后确定随访间隔。")
-    band = {"high": "高危", "mid": "中危", "low": "低位"}[tier]
+    band = {"high": "高危", "mid": "中危", "low": "低危"}[tier]
     months = INTERVAL[tier]
     return f"模型风险值 {p_cal:.2f}（区间 {lo:.2f}–{hi:.2f}），处于{band}，建议 {months} 个月后复查。"
 

@@ -321,7 +321,7 @@
           </div>
           <div class="scale"><span>0.00</span><span>0.15 低/中</span><span>0.65 中/高</span><span>1.00</span></div>
           <div class="bands">
-            <span><i style="background:#dcfce7"></i>低位 → 12 个月</span>
+            <span><i style="background:#dcfce7"></i>低危 → 12 个月</span>
             <span><i style="background:#fef3c7"></i>中间地带 → 6 个月</span>
             <span><i style="background:#fee2e2"></i>高危 → 3 个月</span>
             <span><i style="background:rgba(51,65,85,.18)"></i>竖条 = 18 视图分歧区间</span>
@@ -400,13 +400,13 @@
 
 <script>
   const $ = (id) => document.getElementById(id);
-  const TIER_CN = { high: "高危", mid: "中间地带", low: "低位", recheck_by_radiologist: "建议人工复核" };
+  const TIER_CN = { high: "高危", mid: "中间地带", low: "低危", recheck_by_radiologist: "建议人工复核" };
   const BAND = { high: "p-high", mid: "p-mid", low: "p-low", recheck_by_radiologist: "p-recheck_by_radiologist" };
   const CN = {
     case1_high_malignant: "高危 · 恶性",
     case2_recheck_uncertain: "转人工 · 不确定",
     case3_mid_malignant: "中间地带 · 恶性",
-    case4_low_benign: "低位 · 良性",
+    case4_low_benign: "低危 · 良性",
     case5_mid_falsepos: "误报对照 · 良性",
   };
   let CASES = [], CUR = null;
