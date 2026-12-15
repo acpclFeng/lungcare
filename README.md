@@ -237,7 +237,7 @@ model/lung.onnx       导出产物
 deploy/install.sh     ECS 一键部署
 deploy/lungcare.service  systemd 单元
 data/cases/           5 个演示病例（npz + manifest）
-tools/                病例挑选、指标复算、文档维护等脚本
+tools/                演示数据重置与接口文档校验脚本
 skills/               rds-provision / dcs-redis-provision / one-click-deploy 三个 Skill
 tests/                85 项自动化测试（决策层 / 随访层 / HTTP 接口 / CSV / 审计 / 鉴权）
 ```

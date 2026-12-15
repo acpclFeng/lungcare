@@ -43,7 +43,7 @@ MODEL_PATH = BASE_DIR / "model" / "lung.onnx"              # 端到端 ONNX 模�
 META_PATH = BASE_DIR / "model" / "lung.json"               # 模型元信息（T / n_views）
 WEB_INDEX = BASE_DIR / "web" / "index.html"                # 前端占位页
 DATA_DIR = BASE_DIR / "data"
-CASES_DIR = DATA_DIR / "cases"                             # 演示病例（tools/pick_cases.py 生成）
+CASES_DIR = DATA_DIR / "cases"                             # 演示病例（随仓库提供）
 
 _CASE_RE = re.compile(r"^[A-Za-z0-9_-]{1,64}$")
 
@@ -792,13 +792,13 @@ class CaseRequest(BaseModel):
 def api_cases():
     """演示病例清单。
 
-    病例由 tools/pick_cases.py 离线挑好并导出成 .npz（真实 16 层 ROI），
+    病例由离线脚本挑好并导出成 .npz（真实 16 层 ROI），
     覆盖 high / recheck / mid / low / 误报 五种结局，演示时点选即跑，
     不用现场等上传，也不会因为"截图复制成 16 层"而让模型看到退化输入。
     """
     mf = CASES_DIR / "manifest.json"
     if not mf.exists():
-        return {"cases": [], "hint": "运行 python tools/pick_cases.py 生成演示病例"}
+        return {"cases": [], "hint": "演示病例未找到，请确认 data/cases/ 存在"}
     items = json.loads(mf.read_text(encoding="utf-8"))
     for it in items:
         it["available"] = (CASES_DIR / f"{it['case']}.npz").exists()
