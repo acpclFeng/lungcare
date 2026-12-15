@@ -1,26 +1,26 @@
 ﻿{
-    "started_at":  "2026-12-14T23:54:00.6608199+08:00",
+    "started_at":  "2026-12-15T12:14:12.3620494+08:00",
     "steps":  [
                   {
                       "name":  "code_sync",
-                      "seconds":  9.11
+                      "seconds":  7.15
                   },
                   {
                       "name":  "cases_sync",
-                      "seconds":  1.27
+                      "seconds":  1.13
                   },
                   {
                       "name":  "docs_sync",
-                      "seconds":  0.88
+                      "seconds":  0.95
                   },
                   {
                       "name":  "restart",
-                      "seconds":  3.49
+                      "seconds":  3.47
                   },
                   {
                       "name":  "healthz",
-                      "seconds":  0.37
+                      "seconds":  0.35
                   }
               ],
-    "total_seconds":  15.2
+    "total_seconds":  13.12
 }
