@@ -184,7 +184,7 @@ export JWT_SECRET=换成你自己的随机串       # 不设就用开发默认�
 
 curl -s -X POST localhost:8098/api/login \
   -H 'Content-Type: application/json' \
-  -d '{"username":"doctor","password":"demo1234"}'
+  -d '{"username":"doctor","password":"<你的密码>"}'
 # → {"token":"eyJ...","role":"doctor", ...}
 
 curl -s -X POST localhost:8098/api/predict_case \
@@ -237,7 +237,7 @@ model/lung.onnx       导出产物
 deploy/install.sh     ECS 一键部署
 deploy/lungcare.service  systemd 单元
 data/cases/           5 个演示病例（npz + manifest）
-tools/                病例挑选、指标复算、投稿前自检等脚本
+tools/                病例挑选、指标复算、文档维护等脚本
 skills/               rds-provision / dcs-redis-provision / one-click-deploy 三个 Skill
 tests/                85 项自动化测试（决策层 / 随访层 / HTTP 接口 / CSV / 审计 / 鉴权）
 ```
