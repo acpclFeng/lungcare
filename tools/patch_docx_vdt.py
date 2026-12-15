@@ -8,8 +8,9 @@ from docx import Document
 from docx.enum.text import WD_ALIGN_PARAGRAPH
 from docx.oxml.ns import qn
 from docx.shared import Pt, RGBColor
+from pathlib import Path
 
-DOCX = r"D:\虚拟C盘\sandbox\_ict\交付\【赛题1-模板1】初赛-杭州电子科技大学-EWBOOM-林祺铭.docx"
+DOCX = str(Path(__file__).resolve().parents[2] / "交付" / "【赛题1-模板1】初赛-杭州电子科技大学-EWBOOM-林祺铭.docx")
 BODY_FONT = "仿宋"
 MONO_FONT = "Consolas"
 GREY = RGBColor(0x44, 0x44, 0x44)

@@ -6,26 +6,30 @@
 区间张开）且 ROI 对比度正常的样本，只替换 case3 一个文件，其余病例不动。
 """
 import json
+import os
 import sys
+from pathlib import Path
 
 import numpy as np
 
-sys.path.insert(0, r"D:\虚拟C盘\sandbox\_ict\repo\api")
-sys.path.insert(0, r"D:\虚拟C盘\sandbox\人工智能肺病项目\lmsignatures_repro")
+ROOT = Path(__file__).resolve().parents[1]
+REPRO = Path(os.getenv("REPRO_DIR", str(ROOT.parent.parent / "人工智能肺病项目" / "lmsignatures_repro")))
+sys.path.insert(0, str(ROOT / "api"))
+sys.path.insert(0, str(REPRO))
 
 import data as D  # noqa: E402
 from infer import load_net, predict_patient, reason_text, triage  # noqa: E402
 
-CK = r"D:\虚拟C盘\sandbox\人工智能肺病项目\lmsignatures_repro\ckpt_v2"
-OUT = r"D:\虚拟C盘\sandbox\人工智能肺病项目\lmsignatures_repro\out"
-DEST = r"D:\虚拟C盘\sandbox\_ict\repo\data\cases"
+CK = str(REPRO / "ckpt_v2")
+OUT = str(REPRO / "out")
+DEST = str(ROOT / "data" / "cases")
 NAME = "case3_mid_malignant"
 
 pats = D.load_patients().sort_values("pid").reset_index(drop=True)
-folds = np.load(OUT + r"\v1_feats.npz")["folds"]
+folds = np.load(OUT + "/v1_feats.npz")["folds"]
 y = pats["label"].to_numpy()
 
-mf = json.loads(open(fr"{DEST}\manifest.json", encoding="utf-8").read())
+mf = json.loads(open(os.path.join(DEST, "manifest.json"), encoding="utf-8").read())
 used = {it["pid"] for it in mf if it["case"] != NAME}
 cur = next(it for it in mf if it["case"] == NAME)
 print("当前 case3 pid =", cur["pid"])
@@ -37,7 +41,7 @@ def roi_stats(pid):
     return (float(min(a0.mean(), a1.mean())), float(min(a0.std(), a1.std())), a0, a1)
 
 
-net0 = load_net(fr"{CK}\fold0_seed42.pt")
+net0 = load_net(os.path.join(CK, "fold0_seed42.pt"))
 cands = [j for j in range(len(pats)) if int(folds[j]) == 0]
 print(f"fold0 候选 {len(cands)} 例")
 
@@ -64,7 +68,7 @@ for k, j in enumerate(cands):
 if best is None:
     raise SystemExit("没找到合适的替换病例")
 
-np.savez_compressed(fr"{DEST}\{NAME}.npz", roi=np.stack([best["a0"], best["a1"]]).astype(np.float32))
+np.savez_compressed(os.path.join(DEST, f"{NAME}.npz"), roi=np.stack([best["a0"], best["a1"]]).astype(np.float32))
 for it in mf:
     if it["case"] == NAME:
         it.update(pid=best["pid"], label=1, fold=0,

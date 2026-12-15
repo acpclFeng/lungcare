@@ -35,7 +35,7 @@
 
 ```
 浏览器（上传 / 看结论 / 取报告）
-      │  HTTPS + JSON
+      │  HTTP + JSON
       ▼
 ECS · FastAPI 推理服务 ── 18 视图 TTA 前向 ──► 校准概率 + 区间
       │                                          │
@@ -94,8 +94,8 @@ INFER_BACKEND=onnx uvicorn api.main:app --port 8098
 INFER_BACKEND=stub uvicorn api.main:app --port 8098
 ```
 
-打开 <http://127.0.0.1:8098/> 即可。顶部那行会显示当前是 `onnx` 还是 `stub`、报告走的是
-`template` 还是 `pangu`，演示时可以直接指着这一行说明「现在跑的是真模型」。
+打开 <http://127.0.0.1:8098/> 即可。页面顶部会显示当前推理后端（`onnx` / `stub`）与
+报告来源（`template` / `pangu`）。
 
 ## 部署到华为云 ECS（一键）
 
@@ -144,15 +144,22 @@ powershell -ExecutionPolicy Bypass -File deploy\deploy_with_timing.ps1 -Server 1
 
 脚本按 代码同步 / 病例同步 / 文档同步 / 重启服务 / 健康检查 五步执行并分别计时，
 写出 `deploy/timings.json`（同时上传到服务器 `/opt/lungcare/deploy/timings.json`）。
-实测本机 → ECS 一次全量部署约 **16 秒**（见 `deploy/timings.json`）。
+实测本机 → ECS 一次全量部署约 **13~17 秒**（见 `deploy/timings.json`）。
 
 ### CodeArts Skill：rds-provision（开通 / 复用 RDS，写回连接串）
 
 由 CodeArts 代码智能体用 skill-creator 生成，留存于 `skills/rds-provision/`（本地生效路径 `.codeartsdoer/skills/rds-provision/`）。
 固定规则：按需 `postPaid`、白名单仅放行内网段（禁止 `0.0.0.0/0`）、同名实例先查后建幂等、
 库 / 账号（按库授权读写）/ 白名单存在即跳过、密码运行时输入不硬编码、连接串写入独立的 `lungcare.env` 不直接改项目 `.env`。
-2026-12-14 在 `cn-east-3` 复用 `rds-6525` 实测跑通（创建账号 `lungcare`、补授权、ECS 连接验证 `SHOW DATABASES` / `SELECT VERSION() = 8.4.7`）。
+2026-12-14 在 `cn-east-3` 复用已有实例实测跑通（创建账号、补授权、ECS 连接验证 `SHOW DATABASES` / `SELECT VERSION() = 8.4.7`）。
 详见 `skills/rds-provision/README.md`。
+
+### CodeArts Skill：dcs-redis-provision（开通 DCS Redis）
+
+由 CodeArts 智能体用 skill-creator 生成，留存于 `skills/dcs-redis-provision/`。
+按需创建单机最小可用规格，先按名称查询、已存在则复用，自动从可售规格里选出可用区，
+并把连接串写入独立的 env 文件。2026-12-14 在华东-上海一创建 `lungcare-redis`（内网 6379），
+从 ECS 内 `PING` 返回 `+PONG`。
 
 ## 环境变量
 
@@ -162,7 +169,7 @@ powershell -ExecutionPolicy Bypass -File deploy\deploy_with_timing.ps1 -Server 1
 | `DATABASE_URL` | 空（sqlite `data/app.db`） | 填 `mysql://user:pass@host:3306/db` 即切到华为云 RDS |
 | `LLM_PROVIDER` | `none` | `none` 用模板；`pangu` / `openai` 调 OpenAI 兼容接口 |
 | `LLM_BASE_URL` / `LLM_API_KEY` / `LLM_MODEL` | 空 | 盘古（ModelArts Studio）的接入点与密钥 |
-| `REDIS_URL` | 空 | `redis://:密码@192.168.0.28:6379/0`；留空则不用缓存（功能不受影响） |
+| `REDIS_URL` | 空 | `redis://:<密码>@<内网IP>:6379/0`；留空则不用缓存（功能不受影响） |
 | `OBS_BUCKET` / `OBS_ENDPOINT` / `OBS_AK` / `OBS_SK` | 空 | 留空则写本地磁盘 |
 
 完整样例见 [`.env.example`](.env.example)。
@@ -189,7 +196,8 @@ curl -s -X POST localhost:8098/api/predict_case \
 不拦（不然页面都打不开），`predict / predict_case / report / followups / export / audit`
 要 `doctor` 及以上。密码用 PBKDF2-HMAC-SHA256（20 万轮）存，JWT 是 HS256、8 小时有效。
 
-两个演示账号：`doctor / demo1234`、`admin / admin1234`。首次登录时自动建表并播种。
+仓库内置两个演示账号用于本地体验，首次登录时自动建表并播种；启用鉴权对外部署前，
+请修改 `api/auth.py` 里的初始账号密码，并把 `JWT_SECRET` 换成随机值。
 
 ## 主要接口
 
@@ -229,7 +237,8 @@ model/lung.onnx       导出产物
 deploy/install.sh     ECS 一键部署
 deploy/lungcare.service  systemd 单元
 data/cases/           5 个演示病例（npz + manifest）
-tools/                病例挑选、指标复算等脚本
+tools/                病例挑选、指标复算、投稿前自检等脚本
+skills/               rds-provision / dcs-redis-provision / one-click-deploy 三个 Skill
 tests/                85 项自动化测试（决策层 / 随访层 / HTTP 接口 / CSV / 审计 / 鉴权）
 ```
 
@@ -246,8 +255,8 @@ tests/                85 项自动化测试（决策层 / 随访层 / HTTP 接�
 | 华为云能力 | 用在哪 | 状态 |
 |---|---|---|
 | 码道 CodeArts 代码智能体 | 生成服务层骨架、Dockerfile、修 ONNX 维度/PDF 排版/跨域三类故障 | 已使用 |
-| ECS | 用户态服务部署 | 见 `deploy/` |
-| RDS for MySQL | 随访档案与报告版本 | 代码支持，填 `DATABASE_URL` 即切换 |
+| ECS | 服务部署（systemd） | 已部署，见 `deploy/` |
+| RDS for MySQL | 随访档案与报告版本 | 已接入（`DATABASE_URL` 指向 RDS） |
 | Redis (DCS) | 推理/报告缓存 | 已接入（REDIS_URL，失败自动降级） |
 | OBS | 影像与报告制品 | 待接入（占位） |
 | 盘古大模型（MaaS） | 报告草稿生成 | 代码支持，填 `LLM_*` 即启用；未配置时自动降级模板 |
@@ -255,15 +264,7 @@ tests/                85 项自动化测试（决策层 / 随访层 / HTTP 接�
 ## 复现
 
 ```bash
-python tools/pick_cases.py        # 重新挑 5 个演示病例（会打印每例的 p / 区间 / 分层）
-python tools/repick_case3.py      # 按 ROI 质量重挑中间地带那个病例
 python -m pytest -q               # 85 项单测，约 2 秒
-```
-
-投稿前自检（字数上限 / 占位符 / 关键文件 / git 状态 / 线上健康）：
-
-```bash
-python tools/preflight.py --url http://<你的 ECS 公网 IP>:8098
 ```
 
 ## 免责声明

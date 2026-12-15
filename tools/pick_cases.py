@@ -14,25 +14,29 @@ model/lung.onnx（就是 fold0）。用各折自己的模型挑病例，manifest
 所以这些 p 依然是诚实的样本外结果。
 """
 import json
+import os
 import sys
+from pathlib import Path
 
 import numpy as np
 
-sys.path.insert(0, r"D:\虚拟C盘\sandbox\_ict\repo\api")
-sys.path.insert(0, r"D:\虚拟C盘\sandbox\人工智能肺病项目\lmsignatures_repro")
+ROOT = Path(__file__).resolve().parents[1]
+REPRO = Path(os.getenv("REPRO_DIR", str(ROOT.parent.parent / "人工智能肺病项目" / "lmsignatures_repro")))
+sys.path.insert(0, str(ROOT / "api"))
+sys.path.insert(0, str(REPRO))
 
 import data as D  # noqa: E402
 from infer import load_net, predict_patient, reason_text, triage  # noqa: E402
 
-CK = r"D:\虚拟C盘\sandbox\人工智能肺病项目\lmsignatures_repro\ckpt_v2"
-OUT = r"D:\虚拟C盘\sandbox\人工智能肺病项目\lmsignatures_repro\out"
-DEST = r"D:\虚拟C盘\sandbox\_ict\repo\data\cases"
+CK = str(REPRO / "ckpt_v2")
+OUT = str(REPRO / "out")
+DEST = str(ROOT / "data" / "cases")
 
 pats = D.load_patients().sort_values("pid").reset_index(drop=True)
-folds = np.load(OUT + r"\v1_feats.npz")["folds"]
+folds = np.load(OUT + "/v1_feats.npz")["folds"]
 y = pats["label"].to_numpy()
 
-net0 = load_net(fr"{CK}\fold0_seed42.pt")            # 与服务端 lung.onnx 同一份权重
+net0 = load_net(os.path.join(CK, "fold0_seed42.pt"))  # 与服务端 lung.onnx 同一份权重
 cand = [j for j in range(len(pats)) if int(folds[j]) == 0]
 
 rows = []
@@ -84,14 +88,13 @@ for name, pred in cfg:
     taken.add(d["pid"])
     picked[name] = d
 
-import os
 os.makedirs(DEST, exist_ok=True)
 manifest = []
 for name, d in picked.items():
     pid = d["pid"]
     a0 = D.load_patch(D.ROI_DIR / f"{pid}_T0.npy")
     a1 = D.load_patch(D.ROI_DIR / f"{pid}_T1.npy")
-    np.savez_compressed(fr"{DEST}\{name}.npz", roi=np.stack([a0, a1]).astype(np.float32))
+    np.savez_compressed(os.path.join(DEST, f"{name}.npz"), roi=np.stack([a0, a1]).astype(np.float32))
     manifest.append(dict(
         case=name, pid=pid, label=d["label"], fold=d["fold"],
         p_cal=d["p"], lo=d["lo"], hi=d["hi"], tier=d["tier"], months=d["months"],
@@ -100,6 +103,6 @@ for name, d in picked.items():
     print(f"{name:<24} pid={pid} label={d['label']} p={d['p']:.3f} "
           f"[{d['lo']:.2f},{d['hi']:.2f}] {d['tier']}")
 
-with open(fr"{DEST}\manifest.json", "w", encoding="utf-8") as f:
+with open(os.path.join(DEST, "manifest.json"), "w", encoding="utf-8") as f:
     json.dump(manifest, f, ensure_ascii=False, indent=2)
 print("\n写入", DEST)
